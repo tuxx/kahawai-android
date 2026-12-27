@@ -148,11 +148,10 @@ fun PosterCard(
             }
             // Sits inside the clipped Box so the line follows the card's
             // rounded bottom corners.
-            WatchProgressBar(
+            WatchOverlay(
                 positionMs = positionMs,
                 durationMs = durationMs,
                 played = played,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
         Text(

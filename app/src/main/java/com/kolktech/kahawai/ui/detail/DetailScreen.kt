@@ -98,6 +98,7 @@ import com.kolktech.kahawai.playback.resolutionLabel
 import com.kolktech.kahawai.ui.components.ErrorView
 import com.kolktech.kahawai.ui.components.OnResumeEffect
 import com.kolktech.kahawai.ui.components.PosterCard
+import com.kolktech.kahawai.ui.components.WatchOverlay
 import com.kolktech.kahawai.ui.components.WatchProgressBar
 import com.kolktech.kahawai.ui.components.rememberArtworkModel
 import com.kolktech.kahawai.ui.player.PlaybackPrefetch
@@ -634,11 +635,10 @@ private fun DetailContent(
                             error = painterResource(R.drawable.placeholder_poster),
                             modifier = Modifier.fillMaxSize(),
                         )
-                        WatchProgressBar(
+                        WatchOverlay(
                             positionMs = detail.resumePositionMs,
                             durationMs = detail.resumeDurationMs,
                             played = detail.played,
-                            modifier = Modifier.align(Alignment.BottomCenter),
                         )
                     }
                     LazyColumn(
@@ -953,29 +953,10 @@ private fun EpisodeStill(episode: Item, model: Any?, modifier: Modifier = Modifi
                 modifier = Modifier.fillMaxSize(),
             )
         }
-        if (episode.played) {
-            Box(
-                Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primary),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    Icons.Filled.Check,
-                    contentDescription = stringResource(R.string.watched),
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-        WatchProgressBar(
+        WatchOverlay(
             positionMs = episode.resumePositionMs,
             durationMs = episode.resumeDurationMs,
             played = episode.played,
-            modifier = Modifier.align(Alignment.BottomCenter),
         )
     }
 }

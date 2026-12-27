@@ -121,11 +121,10 @@ fun ContinueWatchingCard(
                 )
             }
             if (showProgress) {
-                WatchProgressBar(
+                WatchOverlay(
                     positionMs = item.resumePositionMs,
                     durationMs = item.resumeDurationMs,
                     played = item.played,
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
         }
