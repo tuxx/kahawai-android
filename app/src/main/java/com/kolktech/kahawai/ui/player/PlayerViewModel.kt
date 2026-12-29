@@ -82,6 +82,15 @@ sealed interface PlayerState {
     data object Ready : PlayerState
 }
 
+/// Where to have ExoPlayer start a stream that should start at [positionMs].
+/// Media3 takes exactly zero for "no preference" (MaskingMediaSource), and
+/// its preference in a playlist that is still growing is a spot near the end
+/// of what the hub has produced: tens of seconds in when the playlist is
+/// read late, minutes after a stop() and prepare(). Any other position is
+/// honoured, and nobody misses a millisecond.
+internal fun playerStartMs(mode: String, positionMs: Long): Long =
+    if (mode == "direct") positionMs else positionMs.coerceAtLeast(1)
+
 /// What an "ass"/"overlay" delivery renderer needs to tap the hub's
 /// out-of-band session streams (subs-{id}.ass / subs-{id}.jsonl):
 /// [streamBaseUrl] is [session.streamUrl] with the last path segment
@@ -1555,7 +1564,7 @@ class PlayerViewModel(
     }
 
     private fun attach(session: StartSessionResponse, startPositionMs: Long, requestedAbsMs: Long) {
-        realPlayer.setMediaItem(buildMediaItem(session), startPositionMs)
+        realPlayer.setMediaItem(buildMediaItem(session), playerStartMs(session.mode, startPositionMs))
         realPlayer.prepare()
         realPlayer.playWhenReady = true
         attachedVttShiftMs = offsetMs
@@ -1720,7 +1729,7 @@ class PlayerViewModel(
         val session = session ?: return
         val resumeLocalMs = realPlayer.currentPosition
         val wasPlaying = realPlayer.playWhenReady
-        realPlayer.setMediaItem(buildMediaItem(session), resumeLocalMs)
+        realPlayer.setMediaItem(buildMediaItem(session), playerStartMs(session.mode, resumeLocalMs))
         realPlayer.prepare()
         realPlayer.playWhenReady = wasPlaying
         attachedVttShiftMs = offsetMs
