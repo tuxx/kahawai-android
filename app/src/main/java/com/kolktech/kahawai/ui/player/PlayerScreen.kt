@@ -332,6 +332,23 @@ fun PlayerScreen(
         }
     }
 
+    // Phones and tablets pick their own refresh rate for video.
+    val displayRate = remember(context) {
+        (context.findActivity() as? MainActivity)?.displayRate
+            ?.takeIf { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
+            ?.takeIf { appSettingsStore.matchFrameRate }
+    }
+    DisposableEffect(displayRate) {
+        displayRate?.enter()
+        onDispose { displayRate?.leave() }
+    }
+    val displayRateRequest by viewModel.displayRateRequest.collectAsState()
+    LaunchedEffect(displayRate, displayRateRequest) {
+        val request = displayRateRequest ?: return@LaunchedEffect
+        displayRate?.match(request.fps)
+        request.settled.complete(Unit)
+    }
+
     // Stop the moment the app stops being visible: home button, app
     // switcher, an incoming call's full-screen UI, etc. Rotating the
     // device also fires ON_STOP (Android tears the activity down and

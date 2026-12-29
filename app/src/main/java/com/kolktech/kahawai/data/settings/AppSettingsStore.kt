@@ -64,6 +64,13 @@ class AppSettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_SKIP_INTROS_OUTROS, false)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_SKIP_INTROS_OUTROS, value).apply()
 
+    /// TVs only. Off by default: most TVs go black for a second or two
+    /// when the refresh rate changes, which looks like a fault to anyone
+    /// who didn't ask for it.
+    var matchFrameRate: Boolean
+        get() = prefs.getBoolean(KEY_MATCH_FRAME_RATE, false)
+        set(value) = prefs.edit().putBoolean(KEY_MATCH_FRAME_RATE, value).apply()
+
     /// The player's stats-for-nerds overlay, switched from its side panel.
     /// Kept across sessions: whoever turns it on is usually watching for
     /// something over more than one video.
@@ -83,6 +90,7 @@ class AppSettingsStore(context: Context) {
         const val KEY_SEEK_BACK_MS = "seek_back_ms"
         const val KEY_SEEK_FORWARD_MS = "seek_forward_ms"
         const val KEY_AUTO_SKIP_INTROS_OUTROS = "auto_skip_intros_outros"
+        const val KEY_MATCH_FRAME_RATE = "match_frame_rate"
         const val KEY_STATS_FOR_NERDS = "stats_for_nerds"
     }
 }

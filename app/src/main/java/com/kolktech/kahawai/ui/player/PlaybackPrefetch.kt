@@ -43,4 +43,6 @@ data class PrefetchSource(
     val copyId: String,
     val mediaEntryId: String? = null,
     val audio: List<ClientAudioStream> = emptyList(),
+    /// Of its video, for matching the display to.
+    val frameRate: Double? = null,
 )

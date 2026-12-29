@@ -73,7 +73,7 @@ class PlaybackStatsTest {
             snapshot(atNs = 2_000_000_000, renderedFrames = 148, bytesTransferred = 2_500_000),
             display,
         )
-        assertEquals("24.00 rendered · display 60 Hz", lines.value("FPS"))
+        assertEquals("24.00 rendered · display 60.000 Hz", lines.value("FPS"))
         assertEquals("10.0 Mbps net", lines.value("Bitrate"))
     }
 
@@ -84,7 +84,7 @@ class PlaybackStatsTest {
             snapshot(atNs = 1_000_000_000, renderedFrames = 24, droppedFrames = 1),
             display,
         )
-        assertEquals("24.00 rendered · display 60 Hz", lines.value("FPS"))
+        assertEquals("24.00 rendered · display 60.000 Hz", lines.value("FPS"))
         assertEquals("1 (1.0/s) · skipped 0 · max run 0", lines.value("Dropped"))
     }
 

@@ -198,7 +198,12 @@ data class ClientVideoStream(
     val displayHeight: Int? = null,
     val bitDepth: Int? = null,
     val bitrateKbps: Int? = null,
-)
+    /// Frames per second as a fraction, `[24000, 1001]`.
+    val fps: List<Int>? = null,
+) {
+    val frameRate: Double?
+        get() = fps?.takeIf { it.size == 2 && it[0] > 0 && it[1] > 0 }?.let { it[0].toDouble() / it[1] }
+}
 
 @Serializable
 data class ClientAudioStream(
