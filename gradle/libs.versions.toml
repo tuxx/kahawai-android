@@ -1,21 +1,21 @@
 [versions]
-agp = "9.5.1"
+agp = "9.5.3"
 # Pinned to the Kotlin Gradle Plugin version AGP 9.2.0 bundles for its
 # built-in Kotlin support (AGP 9.0+ no longer uses a separate
 # org.jetbrains.kotlin.android plugin) — the compose/serialization
 # compiler plugins must match it exactly or compilation fails.
-kotlin = "2.4.21"
+kotlin = "2.5.0"
 coreKtx = "1.20.0"
 lifecycle = "2.11.0"
 activityCompose = "1.13.0"
-composeBom = "2026.09.00"
+composeBom = "2026.12.00"
 media3 = "1.11.1"
 navigationCompose = "2.10.2"
 retrofit = "3.0.0"
 okhttp = "5.5.1"
 kotlinxSerialization = "1.13.0"
 retrofitSerializationConverter = "1.0.0"
-coil = "3.6.3"
+coil = "3.7.0"
 datastorePreferences = "1.3.0"
 tink = "1.24.0"
 coroutines = "1.11.0"
@@ -26,7 +26,7 @@ profileinstaller = "1.4.1"
 libassAndroid = "0.5.1"
 junit = "4.13.2"
 mockwebserver = "5.5.1"
-mockk = "1.14.12"
+mockk = "1.14.13"
 kotlinxCoroutinesTest = "1.11.0"
 turbine = "1.2.1"
 
