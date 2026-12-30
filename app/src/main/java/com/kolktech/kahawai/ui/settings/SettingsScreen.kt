@@ -1,5 +1,6 @@
 package com.kolktech.kahawai.ui.settings
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,6 +66,9 @@ fun SettingsScreen(
     val seekBackMs = remember { mutableStateOf(appSettingsStore.seekBackMs) }
     val seekForwardMs = remember { mutableStateOf(appSettingsStore.seekForwardMs) }
     var autoSkipIntrosOutros by remember { mutableStateOf(appSettingsStore.autoSkipIntrosOutros) }
+    var matchFrameRate by remember { mutableStateOf(appSettingsStore.matchFrameRate) }
+    val context = LocalContext.current
+    val isTv = remember(context) { context.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK) }
     var confirmChangeServer by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
@@ -160,6 +165,17 @@ fun SettingsScreen(
             )
 
             SettingsSectionTitle(stringResource(R.string.settings_display))
+            if (isTv) {
+                SettingsSwitchRow(
+                    title = stringResource(R.string.settings_match_frame_rate),
+                    description = stringResource(R.string.settings_match_frame_rate_hint),
+                    checked = matchFrameRate,
+                    onCheckedChange = {
+                        matchFrameRate = it
+                        appSettingsStore.matchFrameRate = it
+                    },
+                )
+            }
             SettingsSwitchRow(
                 title = stringResource(R.string.settings_reserve_notch_space),
                 description = stringResource(R.string.settings_reserve_notch_space_hint),

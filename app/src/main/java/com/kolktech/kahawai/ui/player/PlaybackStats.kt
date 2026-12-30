@@ -230,7 +230,7 @@ internal fun statsLines(previous: PlaybackStatsSnapshot, current: PlaybackStatsS
                 "FPS",
                 listOfNotNull(
                     fps?.let { "%.2f rendered".format(Locale.ROOT, it) },
-                    display.refreshRateHz?.let { "display %.0f Hz".format(Locale.ROOT, it) },
+                    display.refreshRateHz?.let { "display %.3f Hz".format(Locale.ROOT, it) },
                 ).joinToString(" · ").ifEmpty { "-" },
             ),
         )

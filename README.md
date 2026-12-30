@@ -104,7 +104,8 @@ entry, D-pad friendly UI).
   remembered per title in the account's hub preferences.
 - **Settings**: device-local app settings (`ui/settings/`), reachable
   from the home menu: seek step sizes, auto-skip, player gestures, notch
-  handling, and changing the hub server. Hub administration and the
+  handling, matching a TV's refresh rate to the video, and changing the
+  hub server. Hub administration and the
   account's hub-wide preferences are left to the web client.
 
 ## Known gaps (for now)

@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import com.kolktech.kahawai.R
 import com.kolktech.kahawai.BuildConfig
 import com.kolktech.kahawai.KahawaiApp
@@ -81,6 +82,15 @@ sealed interface PlayerState {
     data class Error(val message: String) : PlayerState
     data object Ready : PlayerState
 }
+
+/// Where to have ExoPlayer start a stream that should start at [positionMs].
+/// Media3 takes exactly zero for "no preference" (MaskingMediaSource), and
+/// its preference in a playlist that is still growing is a spot near the end
+/// of what the hub has produced: tens of seconds in when the playlist is
+/// read late, minutes after a stop() and prepare(). Any other position is
+/// honoured, and nobody misses a millisecond.
+internal fun playerStartMs(mode: String, positionMs: Long): Long =
+    if (mode == "direct") positionMs else positionMs.coerceAtLeast(1)
 
 /// What an "ass"/"overlay" delivery renderer needs to tap the hub's
 /// out-of-band session streams (subs-{id}.ass / subs-{id}.jsonl):
@@ -542,6 +552,11 @@ class PlayerViewModel(
     private val _hdrActive = MutableStateFlow(false)
     val hdrActive: StateFlow<Boolean> = _hdrActive
 
+    /// Set once the video's rate is known; the player screen, which has the
+    /// window, answers it. See [awaitDisplay].
+    private val _displayRateRequest = MutableStateFlow<DisplayRateRequest?>(null)
+    internal val displayRateRequest: StateFlow<DisplayRateRequest?> = _displayRateRequest
+
     private val _playbackFinished = MutableStateFlow(false)
     val playbackFinished: StateFlow<Boolean> = _playbackFinished
 
@@ -957,6 +972,7 @@ class PlayerViewModel(
         profile: CapabilityProfile,
         positionMs: Long,
         subtitleTrackId: Long?,
+        play: Boolean = true,
     ): StartSessionResponse {
         val newSession = repo.startSession(
             itemId,
@@ -986,7 +1002,7 @@ class PlayerViewModel(
         )
         val plan = resumePlan(newSession.mode, positionMs)
         offsetMs = plan.offsetMs
-        attach(newSession, startPositionMs = plan.startPositionMs, requestedAbsMs = positionMs)
+        attach(newSession, startPositionMs = plan.startPositionMs, requestedAbsMs = positionMs, play = play)
         return newSession
     }
 
@@ -1101,6 +1117,7 @@ class PlayerViewModel(
                             copyId = it.collectionItemId,
                             mediaEntryId = it.mediaEntryId,
                             audio = it.streams?.audio.orEmpty(),
+                            frameRate = it.streams?.video?.firstOrNull()?.frameRate,
                         )
                     }
                     negotiatedSourceId = choice?.sourceId
@@ -1143,15 +1160,32 @@ class PlayerViewModel(
                     "tracks resolved item=$itemId series=$seriesId library=$libraryId prefetched=${prefetched != null} " +
                         "audio=$audioTrack subtitle=${initialTrack?.id} (carried sub=$initialSubtitleTrackId lang=$initialSubtitleLanguage)",
                 )
+                // Alongside the session start and the first buffering, so that
+                // those hide some of the time the TV takes. Only playing
+                // waits for it.
+                val display = async { awaitDisplay(sources.firstOrNull { it.sourceId == negotiatedSourceId }?.frameRate) }
                 // See startSessionAndAttach's doc for the offsetMs/
                 // startPositionMs reasoning (direct vs remux/transcode).
-                startSessionAndAttach(profile, startMs, burnPickOrNull(initialTrack))
+                startSessionAndAttach(profile, startMs, burnPickOrNull(initialTrack), play = false)
+                display.await()
+                // Left for another app meanwhile: stay paused, as
+                // onForegrounded() expects.
+                if (!backgrounded) realPlayer.playWhenReady = true
                 _state.value = PlayerState.Ready
                 startProgressLoop()
             } catch (e: Exception) {
                 _state.value = PlayerState.Error(e.readableMessage())
             }
         }
+    }
+
+    /// Has the player screen match the display to [fps] and waits for it, so
+    /// that the video doesn't start on a black screen. Bounded: a screen
+    /// that never answers must not keep the video from starting.
+    private suspend fun awaitDisplay(fps: Double?) {
+        val request = DisplayRateRequest(fps)
+        _displayRateRequest.value = request
+        withTimeoutOrNull(DisplayRateMatcher.MATCH_TIMEOUT_MS) { request.settled.await() }
     }
 
     /// A player error AFTER playback was already under way is very often
@@ -1554,10 +1588,10 @@ class PlayerViewModel(
         return mediaItemBuilder.build()
     }
 
-    private fun attach(session: StartSessionResponse, startPositionMs: Long, requestedAbsMs: Long) {
-        realPlayer.setMediaItem(buildMediaItem(session), startPositionMs)
+    private fun attach(session: StartSessionResponse, startPositionMs: Long, requestedAbsMs: Long, play: Boolean = true) {
+        realPlayer.setMediaItem(buildMediaItem(session), playerStartMs(session.mode, startPositionMs))
         realPlayer.prepare()
-        realPlayer.playWhenReady = true
+        realPlayer.playWhenReady = play
         attachedVttShiftMs = offsetMs
         // Track groups for the just-set MediaItem don't exist yet (they
         // load asynchronously) — the onTracksChanged listener in init{}
@@ -1720,7 +1754,7 @@ class PlayerViewModel(
         val session = session ?: return
         val resumeLocalMs = realPlayer.currentPosition
         val wasPlaying = realPlayer.playWhenReady
-        realPlayer.setMediaItem(buildMediaItem(session), resumeLocalMs)
+        realPlayer.setMediaItem(buildMediaItem(session), playerStartMs(session.mode, resumeLocalMs))
         realPlayer.prepare()
         realPlayer.playWhenReady = wasPlaying
         attachedVttShiftMs = offsetMs

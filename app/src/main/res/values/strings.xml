@@ -89,6 +89,8 @@
     <string name="settings_title">Settings</string>
     <string name="settings_playback">Playback</string>
     <string name="settings_display">Display</string>
+    <string name="settings_match_frame_rate">Match frame rate</string>
+    <string name="settings_match_frame_rate_hint">Switch the TV to the video\'s frame rate for smoother motion. The screen may go black for a moment when a video starts and when you leave it.</string>
     <string name="settings_connection">Connection</string>
     <string name="player_settings_seeking">Seeking</string>
     <string name="player_settings_seeking_desc">Back %1$ss · Forward %2$ss</string>

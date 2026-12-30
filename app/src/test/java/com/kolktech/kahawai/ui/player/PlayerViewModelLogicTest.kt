@@ -548,4 +548,12 @@ class PlayerViewModelLogicTest {
         assertNull(skipOffer(segments, 2_380_000, 2_400_000, nextEpisodeId = "e2"))
         assertNull(skipOffer(segments, 2_399_000, 2_400_000, nextEpisodeId = "e2"))
     }
+
+    @Test
+    fun `a stream still being produced never starts at exactly zero`() {
+        assertEquals(1L, playerStartMs("remux", 0))
+        assertEquals(1L, playerStartMs("transcode", 0))
+        assertEquals(4_200L, playerStartMs("remux", 4_200))
+        assertEquals(0L, playerStartMs("direct", 0))
+    }
 }

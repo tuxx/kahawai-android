@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.kolktech.kahawai.KahawaiApp
 import com.kolktech.kahawai.ui.nav.KahawaiNavGraph
+import com.kolktech.kahawai.ui.player.DisplayRateMatcher
 import com.kolktech.kahawai.ui.theme.KahawaiTheme
 
 class MainActivity : ComponentActivity() {
@@ -36,6 +37,8 @@ class MainActivity : ComponentActivity() {
     /// in an AndroidView. Registered by the player screen for as long as
     /// it's on-screen; every other key falls through untouched.
     var onPlayerKey: ((KeyEvent) -> Boolean)? = null
+
+    internal val displayRate by lazy { DisplayRateMatcher(window) }
 
     /// androidx.core marks its own dispatchKeyEvent override
     /// library-group-only, which makes overriding it here a RestrictedApi

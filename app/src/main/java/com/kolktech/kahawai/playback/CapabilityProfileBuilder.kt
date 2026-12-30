@@ -112,7 +112,7 @@ object CapabilityProfileBuilder {
             // down anyway.
             maxAudioChannels = audioSupport.maxChannels,
             maxHeight = maxDisplayHeight(context, display),
-            maxFps = display?.refreshRate?.roundToInt(),
+            maxFps = display?.let(::maxDisplayFps),
             hdr = hdr,
             maxBandwidthKbps = null,
             // Faithful ASS (libass, ass-kt) and bitmap-overlay (PGS/VobSub
@@ -132,6 +132,18 @@ object CapabilityProfileBuilder {
             // `Ignore`.
             targetDuration = TargetDuration.Accurate,
         )
+    }
+
+    /// The fastest the display can go at its current resolution, not what it
+    /// happens to run at: matched to a 24 fps film (DisplayRateMatcher) it
+    /// runs at 24 Hz, and claiming that as the limit would have the hub
+    /// re-encode every faster video.
+    private fun maxDisplayFps(display: Display): Int {
+        val mode = display.mode
+        val rates = display.supportedModes
+            .filter { it.physicalWidth == mode.physicalWidth && it.physicalHeight == mode.physicalHeight }
+            .map { it.refreshRate }
+        return (rates + display.refreshRate).max().roundToInt()
     }
 
     /// `resources.displayMetrics` is the *rendered* UI size, not the HDMI

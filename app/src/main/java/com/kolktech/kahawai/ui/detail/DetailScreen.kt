@@ -453,6 +453,7 @@ private fun DetailContent(
                 copyId = it.collectionItemId,
                 mediaEntryId = it.mediaEntryId,
                 audio = it.streams?.audio.orEmpty(),
+                frameRate = it.streams?.video?.firstOrNull()?.frameRate,
             )
         },
         sourceId = state.sourceId,
