@@ -67,7 +67,7 @@ import com.kolktech.kahawai.R
 import com.kolktech.kahawai.data.network.dto.Chapter
 import com.kolktech.kahawai.data.network.dto.Credit
 import com.kolktech.kahawai.data.network.dto.Item
-import com.kolktech.kahawai.ui.components.WatchProgressBar
+import com.kolktech.kahawai.ui.components.WatchOverlay
 import com.kolktech.kahawai.ui.components.rememberArtworkModel
 import com.kolktech.kahawai.util.formatDurationCoarse
 import java.time.LocalDate
@@ -155,11 +155,10 @@ internal fun DetailHero(
                     error = painterResource(R.drawable.placeholder_poster),
                     modifier = Modifier.fillMaxSize(),
                 )
-                WatchProgressBar(
+                WatchOverlay(
                     positionMs = positionMs,
                     durationMs = durationMs,
                     played = played,
-                    modifier = Modifier.align(Alignment.BottomCenter),
                 )
             }
             Spacer(Modifier.width(16.dp))

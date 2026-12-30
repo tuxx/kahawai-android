@@ -37,7 +37,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,7 +65,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.kolktech.kahawai.R
-import com.kolktech.kahawai.ui.components.WatchProgressBar
+import com.kolktech.kahawai.ui.components.WatchOverlay
 
 /// A page of the side panel. The panel keeps a stack of these, so a picker
 /// opened from Settings has a back arrow to it, while one opened straight
@@ -451,11 +450,10 @@ private fun EpisodeRow(episode: EpisodeOption, onClick: () -> Unit, modifier: Mo
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            WatchProgressBar(
+            WatchOverlay(
                 positionMs = episode.resumePositionMs,
                 durationMs = episode.resumeDurationMs,
                 played = episode.played,
-                modifier = Modifier.align(Alignment.BottomCenter),
             )
         }
         Spacer(Modifier.width(12.dp))
@@ -475,15 +473,6 @@ private fun EpisodeRow(episode: EpisodeOption, onClick: () -> Unit, modifier: Mo
                     fontSize = RowDetailSize,
                 )
             }
-        }
-        if (episode.played) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                Icons.Filled.Check,
-                contentDescription = stringResource(R.string.player_watched),
-                tint = SecondaryText,
-                modifier = Modifier.size(18.dp),
-            )
         }
     }
 }

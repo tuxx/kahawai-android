@@ -8,10 +8,14 @@ import androidx.compose.ui.graphics.Color
 // Matches the kahawai hub's own web UI (colors sampled directly from its
 // screens): a near-black teal background, a slightly-lighter teal-slate
 // surface tone for cards, a mint-teal primary for buttons/focus/CTAs (the
-// hub's "Play" button and watched checkmarks), and a pale warm gold used
-// only for progress bars and "new episode" badges — never for buttons.
+// hub's "Play" button), and a pale warm gold used only for progress bars
+// and "new episode" badges — never for buttons.
 val KahawaiPrimary = Color(0xFF3ECDA0)
 val KahawaiAmber = Color(0xFFDCB877)
+
+/// The logo's own gold, deeper than [KahawaiAmber]: for a small mark that
+/// has to be noticed on top of artwork, not for text or controls.
+val KahawaiLogoGold = Color(0xFFE8B04A)
 val KahawaiBackground = Color(0xFF0D191C)
 val KahawaiSurface = Color(0xFF122024)
 val KahawaiSurfaceVariant = Color(0xFF1B2C30)

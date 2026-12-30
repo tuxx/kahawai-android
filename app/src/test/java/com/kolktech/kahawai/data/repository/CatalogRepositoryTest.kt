@@ -5,6 +5,7 @@ import com.kolktech.kahawai.data.network.dto.ArtworkKind
 import com.kolktech.kahawai.data.network.dto.CapabilityProfile
 import com.kolktech.kahawai.data.network.dto.Credit
 import com.kolktech.kahawai.data.network.dto.TargetDuration
+import com.kolktech.kahawai.testutil.searchAnswer
 import com.kolktech.kahawai.testutil.buildTestApiService
 import io.mockk.every
 import io.mockk.mockkObject
@@ -201,6 +202,25 @@ class CatalogRepositoryTest {
         // No watch row means unwatched, not missing.
         assertEquals(false, result[1].played)
         assertEquals(listOf(1, 2), result.map { it.episode })
+    }
+
+    @Test
+    fun `a list says of every kind whether it is watched`() = runTest {
+        fun row(id: String, kind: String, watch: String) =
+            """{"id":"$id","kind":"$kind","media_type":"movies","title":"$id","representative_id":"c1:$id",$watch}"""
+        val rows = listOf(
+            row("film", "movie", """"played":true"""),
+            row("show", "series", """"played":true"""),
+            row("halfway", "movie", """"played":false,"resume_position_ms":60000,"resume_duration_ms":120000"""),
+        )
+        server.enqueue(
+            MockResponse().setBody(searchAnswer("lib1", """{"items":[${rows.joinToString()}],"total":3,"limit":20,"offset":0}""")),
+        )
+
+        val items = repository.items(library = "lib1").items
+
+        assertEquals(listOf("film" to true, "show" to true, "halfway" to false), items.map { it.id to it.played })
+        assertEquals(listOf(null, null, 60000L), items.map { it.resumePositionMs })
     }
 
     @Test
