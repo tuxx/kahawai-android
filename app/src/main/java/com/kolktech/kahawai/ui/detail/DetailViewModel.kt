@@ -23,11 +23,9 @@ import com.kolktech.kahawai.playback.PREF_AUDIO
 import com.kolktech.kahawai.playback.PREF_AUDIO_TRACK
 import com.kolktech.kahawai.playback.needsMediaType
 import com.kolktech.kahawai.playback.rememberedAudioValue
-import com.kolktech.kahawai.playback.PREF_SUBS
-import com.kolktech.kahawai.playback.PREF_SUBS_TRACK
-import com.kolktech.kahawai.playback.rememberedSubsTrackValue
-import com.kolktech.kahawai.playback.rememberedSubsValue
-import com.kolktech.kahawai.playback.resolveSubtitleTrack
+import com.kolktech.kahawai.playback.SubtitlePick
+import com.kolktech.kahawai.playback.resolveSubtitlePick
+import com.kolktech.kahawai.playback.subtitlePickPrefs
 import com.kolktech.kahawai.playback.negotiatePlayback
 import com.kolktech.kahawai.playback.sourcePreferenceScope
 import com.kolktech.kahawai.data.network.dto.negotiatedAudioStreams
@@ -60,7 +58,7 @@ sealed interface DetailState {
         /// anything else, and once every episode is watched.
         val nextUp: Item? = null,
         val subtitleTracks: List<SubtitleTrack> = emptyList(),
-        val selectedSubtitleTrack: SubtitleTrack? = null,
+        val subtitlePick: SubtitlePick = SubtitlePick.ForcedOnly,
         val selectedAudioTrackIndex: Int = 0,
         /// The source the negotiation chose — Play pins the session to it so
         /// the audio index and subtitle track ids stay meaningful (they are
@@ -215,7 +213,7 @@ class DetailViewModel(
                 // on "none" and track zero (see TrackChoice). The audio index
                 // came out of the negotiation, already resolved against the
                 // source it chose.
-                val selected = resolveSubtitleTrack(
+                val subtitlePick = resolveSubtitlePick(
                     prefs = known,
                     seriesId = seriesId ?: itemId,
                     sourceScope = sourceScope,
@@ -228,7 +226,7 @@ class DetailViewModel(
                     seasons = seasons,
                     nextUp = nextUp,
                     subtitleTracks = subtitleTracks,
-                    selectedSubtitleTrack = selected,
+                    subtitlePick = subtitlePick,
                     selectedAudioTrackIndex = choice.audioTrack,
                     sourceId = choice.sourceId,
                     automaticSourceId = automaticSourceId,
@@ -270,7 +268,7 @@ class DetailViewModel(
                 val detail = choice.item
                 val subtitleTracks = detail.negotiated?.subtitles ?: emptyList()
                 sourceScope = sourcePreferenceScope(detail.sources, choice.sourceId)
-                val selected = resolveSubtitleTrack(
+                val subtitlePick = resolveSubtitlePick(
                     prefs = knownPrefs,
                     seriesId = seriesId ?: itemId,
                     sourceScope = sourceScope,
@@ -281,7 +279,7 @@ class DetailViewModel(
                 _state.value = loaded.copy(
                     detail = detail,
                     subtitleTracks = subtitleTracks,
-                    selectedSubtitleTrack = selected,
+                    subtitlePick = subtitlePick,
                     selectedAudioTrackIndex = choice.audioTrack,
                     sourceId = choice.sourceId,
                     automaticSourceId = automaticSourceId,
@@ -373,22 +371,15 @@ class DetailViewModel(
     /// A pick here is a pick, not a one-playback override: it's remembered
     /// exactly as the player's own picker remembers one, so choosing a
     /// language on the show's page carries into every episode of it — and
-    /// choosing none stays none, which nothing else could express (Play
-    /// carries the chosen id, and "none" and "nothing chosen" are the same
-    /// absent id). See PlayerViewModel.rememberSubtitlePick for the pair.
-    fun selectSubtitleTrack(track: SubtitleTrack?) {
+    /// choosing off stays off. See [subtitlePickPrefs] for what is written.
+    fun selectSubtitle(pick: SubtitlePick) {
         val current = _state.value as? DetailState.Loaded ?: return
-        _state.value = current.copy(selectedSubtitleTrack = track)
-        val series = seriesId ?: return
+        _state.value = current.copy(subtitlePick = pick)
+        val rows = subtitlePickPrefs(pick, current.subtitleTracks, seriesId ?: return, sourceScope)
         val previous = prefsJob
         prefsJob = viewModelScope.launch {
             previous?.join()
-            runCatching {
-                prefsRepo.put(series, PREF_SUBS, rememberedSubsValue(track))
-                // The exact row is the source's, not the item's: a track id
-                // only means anything against the file it came from.
-                sourceScope?.let { prefsRepo.put(it, PREF_SUBS_TRACK, rememberedSubsTrackValue(track)) }
-            }
+            runCatching { rows.forEach { prefsRepo.put(it.scope, it.key, it.value) } }
         }
     }
 

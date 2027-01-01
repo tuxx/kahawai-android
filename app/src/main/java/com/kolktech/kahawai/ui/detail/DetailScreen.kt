@@ -90,9 +90,9 @@ import com.kolktech.kahawai.data.network.dto.ClientAudioStream
 import com.kolktech.kahawai.data.network.dto.ClientVideoStream
 import com.kolktech.kahawai.data.network.dto.Item
 import com.kolktech.kahawai.data.network.dto.ItemKind
-import com.kolktech.kahawai.data.network.dto.SubtitleTrack
 import com.kolktech.kahawai.data.network.dto.negotiatedSource
 import com.kolktech.kahawai.data.repository.CatalogRepository
+import com.kolktech.kahawai.playback.SubtitlePick
 import com.kolktech.kahawai.playback.groupSources
 import com.kolktech.kahawai.playback.resolutionLabel
 import com.kolktech.kahawai.ui.components.ErrorView
@@ -162,7 +162,7 @@ fun DetailScreen(
     repo: CatalogRepository,
     onOpenItem: (itemId: String, libraryId: String) -> Unit,
     onOpenSeason: (season: Int?) -> Unit,
-    onPlay: (itemId: String, startMs: Long, audioTrack: Int, subtitleTrackId: Long?, prefetch: PlaybackPrefetch) -> Unit,
+    onPlay: (itemId: String, startMs: Long, audioTrack: Int, subtitle: SubtitlePick, prefetch: PlaybackPrefetch) -> Unit,
     /// Plays a child episode from a show or season page without opening
     /// its own page first. The player resolves its tracks itself.
     onPlayEpisode: (itemId: String, startMs: Long) -> Unit,
@@ -281,7 +281,7 @@ fun DetailScreen(
                     onPlayEpisode = onPlayEpisode,
                     onSelectAudioTrack = viewModel::selectAudioTrackIndex,
                     onSelectSource = viewModel::selectSource,
-                    onSelectSubtitleTrack = viewModel::selectSubtitleTrack,
+                    onSelectSubtitle = viewModel::selectSubtitle,
                     onToggleWatched = viewModel::toggleWatched,
                     playButtonFocusRequester = playButtonFocusRequester,
                     firstChildFocusRequester = firstChildFocusRequester,
@@ -374,11 +374,11 @@ private fun DetailContent(
     repo: CatalogRepository,
     onOpenItem: (itemId: String, libraryId: String) -> Unit,
     onOpenSeason: (season: Int?) -> Unit,
-    onPlay: (itemId: String, startMs: Long, audioTrack: Int, subtitleTrackId: Long?, prefetch: PlaybackPrefetch) -> Unit,
+    onPlay: (itemId: String, startMs: Long, audioTrack: Int, subtitle: SubtitlePick, prefetch: PlaybackPrefetch) -> Unit,
     onPlayEpisode: (itemId: String, startMs: Long) -> Unit,
     onSelectAudioTrack: (Int) -> Unit,
     onSelectSource: (Int?) -> Unit,
-    onSelectSubtitleTrack: (SubtitleTrack?) -> Unit,
+    onSelectSubtitle: (SubtitlePick) -> Unit,
     onToggleWatched: () -> Unit,
     playButtonFocusRequester: FocusRequester,
     firstChildFocusRequester: FocusRequester,
@@ -460,7 +460,7 @@ private fun DetailContent(
         audioTrack = state.selectedAudioTrackIndex,
     )
     val playFrom = { startMs: Long ->
-        onPlay(detail.id, startMs, state.selectedAudioTrackIndex, state.selectedSubtitleTrack?.id, prefetch)
+        onPlay(detail.id, startMs, state.selectedAudioTrackIndex, state.subtitlePick, prefetch)
     }
 
     val title = @Composable {
@@ -531,10 +531,10 @@ private fun DetailContent(
                 audioTracks = audioTracks,
                 selectedAudioTrackIndex = state.selectedAudioTrackIndex,
                 subtitleTracks = state.subtitleTracks,
-                selectedSubtitleTrack = state.selectedSubtitleTrack,
+                subtitlePick = state.subtitlePick,
                 onSelectSource = onSelectSource,
                 onSelectAudioTrack = onSelectAudioTrack,
-                onSelectSubtitleTrack = onSelectSubtitleTrack,
+                onSelectSubtitle = onSelectSubtitle,
                 modifier = Modifier.padding(top = 20.dp),
             )
         }

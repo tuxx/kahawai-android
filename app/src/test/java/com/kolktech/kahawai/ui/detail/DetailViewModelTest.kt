@@ -2,7 +2,7 @@ package com.kolktech.kahawai.ui.detail
 
 import app.cash.turbine.test
 import com.kolktech.kahawai.data.network.dto.CapabilityProfile
-import com.kolktech.kahawai.data.network.dto.SubtitleTrack
+import com.kolktech.kahawai.playback.SubtitlePick
 import com.kolktech.kahawai.data.network.dto.TargetDuration
 import com.kolktech.kahawai.data.repository.CatalogRepository
 import com.kolktech.kahawai.data.repository.PreferencesRepository
@@ -268,13 +268,13 @@ class DetailViewModelTest {
     }
 
     @Test
-    fun `selectSubtitleTrack updates state only when already Loaded`() = runTest {
+    fun `selectSubtitle updates state only when already Loaded`() = runTest {
         server.enqueue(MockResponse().setBody(itemJson("item1", "Arrival")))
         val viewModel = vm()
-        val track = SubtitleTrack(id = 1, itemId = "item1", origin = "embedded", format = "srt", delivery = "text")
+        val pick = SubtitlePick.Track(1)
 
         // Not yet Loaded: no-op, doesn't throw.
-        viewModel.selectSubtitleTrack(track)
+        viewModel.selectSubtitle(pick)
         assertTrue(viewModel.state.value is DetailState.Loading)
 
         viewModel.state.test {
@@ -282,9 +282,9 @@ class DetailViewModelTest {
             if (item is DetailState.Loading) item = awaitItem()
             assertTrue(item is DetailState.Loaded)
 
-            viewModel.selectSubtitleTrack(track)
+            viewModel.selectSubtitle(pick)
             val next = awaitItem() as DetailState.Loaded
-            assertEquals(track, next.selectedSubtitleTrack)
+            assertEquals(pick, next.subtitlePick)
         }
     }
 

@@ -17,7 +17,11 @@ import java.util.Locale
 /// THIS item's exact track (the only spelling that can name a downloaded or
 /// OCR row, or one of two English tracks), then the series' remembered
 /// language (portable across episodes whose mux order differs), then the
-/// account's ordered wishlist for this kind of media.
+/// account's settings for this kind of media.
+///
+/// What comes out for subtitles is a [SubtitlePick], not a track: "off" still
+/// shows the forced lines that belong to the audio, so which track is on
+/// screen follows from the pick AND the audio (see [shownSubtitleTrack]).
 
 /// Scoped to a series (or a film's own id): the language it's watched in,
 /// `off` for none.
@@ -39,6 +43,47 @@ internal const val PREF_SUBS_TRACK = "subs.track"
 
 /// The account's preferred subtitle type: `regular` or `sdh`.
 internal const val PREF_SUBS_KIND = "subs.kind"
+
+/// What a title opens with when nothing about it has been chosen, per media
+/// type as `subs.mode.<type>`: `on`, `forced` (the default) or `none`. Apart
+/// from the languages in `subs.<type>`, so turning subtitles off doesn't mean
+/// forgetting them.
+///
+/// Scoped to a series it only says which kind of off its [PREF_SUBS] `off`
+/// is: `none`, or absent for forced lines. Spelled separately because a client
+/// that doesn't know it would read a [PREF_SUBS] of "none" as Norwegian.
+internal const val PREF_SUBS_MODE = "subs.mode"
+
+/// What is chosen about subtitles, as opposed to which track is showing.
+sealed interface SubtitlePick {
+    data class Track(val id: Long) : SubtitlePick
+
+    /// "Off": nothing but the forced track for the audio being played.
+    data object ForcedOnly : SubtitlePick
+
+    /// Nothing at all, not even forced lines.
+    data object None : SubtitlePick
+
+    /// How the player route spells a pick. Track ids can be negative (the hub
+    /// numbers embedded streams that way), so no number can stand for an off.
+    fun routeValue(): String = when (this) {
+        is Track -> id.toString()
+        ForcedOnly -> OFF
+        None -> NONE
+    }
+
+    companion object {
+        internal const val OFF = "off"
+        internal const val NONE = "none"
+
+        /// Null for anything else, which leaves the preferences to decide.
+        fun fromRoute(value: String?): SubtitlePick? = when (value) {
+            OFF -> ForcedOnly
+            NONE -> None
+            else -> value?.toLongOrNull()?.let(::Track)
+        }
+    }
+}
 
 /// Where an EXACT track choice is remembered — a stream index or a track id
 /// only means anything against the file it was picked from, so these rows
@@ -171,42 +216,74 @@ internal fun subtitleKindOrder(prefs: List<Pref>): List<SubtitleKind> =
 private fun prefValue(prefs: List<Pref>, scope: String, key: String): String? =
     prefs.firstOrNull { it.scope == scope && it.key == key }?.value
 
-/// The track this item opens with, or null for none — [seriesId] is the
-/// item's parent id, or its own id when it has no parent, and [sourceScope]
-/// is [sourcePreferenceScope] for the negotiated source (null when no source
-/// is known yet, which simply skips the exact layer).
-internal fun resolveSubtitleTrack(
+/// What this item opens with — [seriesId] is the item's parent id, or its own
+/// id when it has no parent, and [sourceScope] is [sourcePreferenceScope] for
+/// the negotiated source (null when no source is known yet, which simply skips
+/// the exact layer).
+internal fun resolveSubtitlePick(
     prefs: List<Pref>,
     seriesId: String,
     sourceScope: String?,
     mediaType: String,
     tracks: List<SubtitleTrack>,
-): SubtitleTrack? {
+): SubtitlePick {
     // Top precedence: this SOURCE's exact remembered row, honoured only while
     // it's still a track this client can be served. Track ids can be negative
     // (the hub numbers embedded streams that way), so parse signed.
     val exactId = sourceScope?.let { prefValue(prefs, it, PREF_SUBS_TRACK) }?.toLongOrNull()
-    tracks.firstOrNull { it.id == exactId && it.delivery != "none" }?.let { return it }
-    return pickSubtitleTrack(subtitleWishlist(prefs, seriesId, mediaType), tracks, subtitleKindOrder(prefs))
+    tracks.firstOrNull { it.id == exactId && it.delivery != "none" }?.let { return SubtitlePick.Track(it.id) }
+
+    // The series' memory answers alone when it has one: a standing choice for
+    // a title beats the account's settings, which is what makes "this show in
+    // Japanese" stick without touching them. A bare number is an old track
+    // pick, which names nothing in another file.
+    val remembered = prefValue(prefs, seriesId, PREF_SUBS)?.trim()?.lowercase()
+        ?.takeUnless { it.isEmpty() || it.startsWith("#") || it.toLongOrNull() != null }
+    val off = remembered == SubtitlePick.OFF
+    val mode = prefValue(prefs, "", "$PREF_SUBS_MODE.$mediaType")
+    val wishlist = when {
+        off -> emptyList()
+        remembered != null -> listOf(remembered)
+        mode == "on" -> languageList(prefValue(prefs, "", "$PREF_SUBS.$mediaType"))
+        else -> emptyList()
+    }
+    // A language the title remembers and this item lacks is no kind of off, so
+    // what happens then is the standing mode's to say.
+    val none = (if (off) prefValue(prefs, seriesId, PREF_SUBS_MODE) else mode) == SubtitlePick.NONE
+    pickSubtitleTrack(wishlist, tracks, subtitleKindOrder(prefs))?.let { return SubtitlePick.Track(it.id) }
+    return if (none) SubtitlePick.None else SubtitlePick.ForcedOnly
 }
 
-/// The languages to try, in order. The series' memory answers alone when it
-/// has one — a standing choice for a title beats the account's list, which
-/// is what makes "this show in Japanese" stick without touching Settings.
-internal fun subtitleWishlist(prefs: List<Pref>, seriesId: String, mediaType: String): List<String> {
-    // A bare number is an old track pick, which names nothing in another file.
-    val remembered = prefValue(prefs, seriesId, PREF_SUBS)
-        ?.takeUnless { it.startsWith("#") || it.toLongOrNull() != null }
-    return when {
-        remembered == "off" -> emptyList()
-        !remembered.isNullOrBlank() -> listOf(remembered.lowercase())
-        else -> prefValue(prefs, "", "subs.$mediaType")
-            .orEmpty()
-            .split(',')
-            .map { it.trim().lowercase() }
-            .filter { it.isNotEmpty() }
-    }
+/// A stored, comma-separated language list.
+private fun languageList(stored: String?): List<String> =
+    stored.orEmpty().split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }
+
+/// Codes that name no one language: undetermined, multiple, uncoded, none.
+private val UNKNOWN_LANGUAGES = setOf("und", "mul", "mis", "zxx")
+
+/// The forced track that belongs with the audio being played, or null.
+///
+/// Forced lines are the ones THIS audio leaves unexplained, so the audio's
+/// language is the only one that can ask for them: English signs over Japanese
+/// dialogue nobody translated help no one. Two unknown languages are not a
+/// match either, they are two things nobody knows.
+internal fun forcedSubtitleTrack(tracks: List<SubtitleTrack>, audioLanguage: String?): SubtitleTrack? {
+    val spoken = audioLanguage?.lowercase()
+    if (spoken.isNullOrEmpty() || spoken in UNKNOWN_LANGUAGES) return null
+    return tracks
+        .filter { it.forced && showsUnasked(it) && langEq(it.language, spoken) }
+        // One that also describes sounds is the second choice, and pictures
+        // come after text.
+        .minWithOrNull(compareBy({ it.hearingImpaired }, { it.format.lowercase() in IMAGE_FORMATS }, ::fidelity))
 }
+
+/// The track on screen for [pick], given the [forced] one for the audio.
+internal fun shownSubtitleTrack(pick: SubtitlePick, tracks: List<SubtitleTrack>, forced: SubtitleTrack?): SubtitleTrack? =
+    when (pick) {
+        is SubtitlePick.Track -> tracks.firstOrNull { it.id == pick.id }
+        SubtitlePick.ForcedOnly -> forced
+        SubtitlePick.None -> null
+    }
 
 /// Tracks that may be shown without being asked for by name: never a burn
 /// (see [CLIENT_RENDERED]), never a commentary.
@@ -245,16 +322,33 @@ internal fun pickSubtitleTrack(
     return null
 }
 
-/// What a pick writes to the series' memory: a language, `any` for a track
-/// that declares none, `off` for turning subtitles off — which is as much a
-/// choice as any track, and has to survive into the next episode.
-internal fun rememberedSubsValue(track: SubtitleTrack?): String =
-    track?.let { (it.language ?: "any").lowercase() } ?: "off"
+/// How a track's language is remembered: `any` when it declares none.
+internal fun rememberedLanguage(track: SubtitleTrack): String = (track.language ?: "any").lowercase()
+
+/// What a pick writes, in the two layers the web client uses: the series
+/// remembers the LANGUAGE, which is what carries into the next episode, or
+/// which kind of off; and this source remembers the exact row, the only
+/// spelling that can name a downloaded or OCR track. An empty value deletes
+/// the row.
+internal fun subtitlePickPrefs(
+    pick: SubtitlePick,
+    tracks: List<SubtitleTrack>,
+    seriesId: String,
+    sourceScope: String?,
+): List<Pref> = buildList {
+    val track = (pick as? SubtitlePick.Track)?.let { picked -> tracks.firstOrNull { it.id == picked.id } }
+    add(Pref(seriesId, PREF_SUBS, track?.let(::rememberedLanguage) ?: SubtitlePick.OFF))
+    // Which off it is only matters while it is off, so a track leaves it alone.
+    if (track == null) {
+        add(Pref(seriesId, PREF_SUBS_MODE, if (pick == SubtitlePick.None) SubtitlePick.NONE else ""))
+    }
+    sourceScope?.let { add(Pref(it, PREF_SUBS_TRACK, track?.id?.toString().orEmpty())) }
+}
 
 /// The track the next episode opens with when the one before it was
-/// watched with [carried] — a [rememberedSubsValue], since a track id names
-/// a position in one file and lands on whatever language sits there in the
-/// next. Null for `off`, or when this episode doesn't have that language.
+/// watched with [carried] — a [rememberedLanguage], since a track id names a
+/// position in one file and lands on whatever language sits there in the next.
+/// Null when this episode doesn't have that language.
 /// Unlike a wishlist, this follows a pick the viewer just made, so a
 /// bitmap track rendered client-side counts too: someone watching English
 /// PGS wants English PGS in the next episode, not nothing.
@@ -263,14 +357,9 @@ internal fun carriedSubtitleTrack(
     tracks: List<SubtitleTrack>,
     kindOrder: List<SubtitleKind>,
 ): SubtitleTrack? {
-    if (carried == "off") return null
     pickSubtitleTrack(listOf(carried), tracks, kindOrder)?.let { return it }
     return tracks.filter {
         !it.commentary && it.delivery == "overlay" &&
             (carried == "any" || langEq(it.language, carried))
     }.minByOrNull { kindOrder.indexOf(subtitleKind(it)) }
 }
-
-/// What a pick writes to this item's memory. Empty deletes the row, which is
-/// what "no exact track here" means.
-internal fun rememberedSubsTrackValue(track: SubtitleTrack?): String = track?.id?.toString() ?: ""

@@ -67,12 +67,13 @@ import com.kolktech.kahawai.playback.langEq
 import com.kolktech.kahawai.playback.needsMediaType
 import com.kolktech.kahawai.playback.rememberedAudioValue
 import com.kolktech.kahawai.playback.negotiatePlayback
-import com.kolktech.kahawai.playback.PREF_SUBS
-import com.kolktech.kahawai.playback.PREF_SUBS_TRACK
-import com.kolktech.kahawai.playback.rememberedSubsTrackValue
-import com.kolktech.kahawai.playback.rememberedSubsValue
+import com.kolktech.kahawai.playback.SubtitlePick
+import com.kolktech.kahawai.playback.forcedSubtitleTrack
+import com.kolktech.kahawai.playback.rememberedLanguage
 import com.kolktech.kahawai.playback.carriedSubtitleTrack
-import com.kolktech.kahawai.playback.resolveSubtitleTrack
+import com.kolktech.kahawai.playback.resolveSubtitlePick
+import com.kolktech.kahawai.playback.shownSubtitleTrack
+import com.kolktech.kahawai.playback.subtitlePickPrefs
 import com.kolktech.kahawai.playback.subtitleKindOrder
 import com.kolktech.kahawai.playback.sourcePreferenceScope
 import okhttp3.Request
@@ -473,8 +474,8 @@ class PlayerViewModel(
     /// Negative for "nothing chosen" — auto-advance into the next episode
     /// carries no track, and the remembered preferences answer instead.
     private val initialAudioTrack: Int = -1,
-    private val initialSubtitleTrackId: Long? = null,
-    /// The previous episode's subtitle language ([rememberedSubsValue]),
+    private val initialSubtitle: SubtitlePick? = null,
+    /// The previous episode's subtitles ([carriedSubtitleLanguage]),
     /// carried by auto-advance and the in-player episode buttons instead of
     /// a track id — ids are positions within one file, so the same id in
     /// the next episode can be a different language. Wins over the
@@ -854,15 +855,25 @@ class PlayerViewModel(
     private val _subtitleTracks = MutableStateFlow<List<SubtitleTrack>>(emptyList())
     val subtitleTracks: StateFlow<List<SubtitleTrack>> = _subtitleTracks
 
-    /// null = "Off". Only Text-delivery selection changes ExoPlayer's own
-    /// track override; Ass/Overlay delivery is read entirely by
-    /// AssSubtitleOverlay/ImageSubtitleOverlay, driven off this + [subtitleSession].
-    private val _selectedSubtitleTrack = MutableStateFlow<SubtitleTrack?>(null)
-    val selectedSubtitleTrack: StateFlow<SubtitleTrack?> = _selectedSubtitleTrack
+    /// What is chosen, which the track on screen follows from: see
+    /// [showSubtitles].
+    private val _subtitlePick = MutableStateFlow<SubtitlePick>(SubtitlePick.ForcedOnly)
+    val subtitlePick: StateFlow<SubtitlePick> = _subtitlePick
 
     /// Whether the viewer made that choice, here or in the episode before,
     /// rather than it being what the preferences came to for this file.
     private var subtitlePickMade = false
+
+    /// The forced track Off shows with the audio being played.
+    private val _forcedSubtitleTrack = MutableStateFlow<SubtitleTrack?>(null)
+    val forcedSubtitleTrack: StateFlow<SubtitleTrack?> = _forcedSubtitleTrack
+
+    /// The track on screen, null for none. Never set on its own: see
+    /// [showSubtitles]. Only Text-delivery selection changes ExoPlayer's own
+    /// track override; Ass/Overlay delivery is read entirely by
+    /// AssSubtitleOverlay/ImageSubtitleOverlay, driven off this + [subtitleSession].
+    private val _selectedSubtitleTrack = MutableStateFlow<SubtitleTrack?>(null)
+    val selectedSubtitleTrack: StateFlow<SubtitleTrack?> = _selectedSubtitleTrack
 
     private val _subtitleSession = MutableStateFlow<SubtitleSession?>(null)
     val subtitleSession: StateFlow<SubtitleSession?> = _subtitleSession
@@ -1034,7 +1045,7 @@ class PlayerViewModel(
             try {
                 val profile = CapabilityProfileBuilder.build(getApplication())
                 val tracks: List<SubtitleTrack>
-                val initialTrack: SubtitleTrack?
+                val initialPick: SubtitlePick
                 val prefetched = prefetch
                 if (prefetched != null) {
                     // The Detail screen already ran this exact QUERY (and
@@ -1044,7 +1055,7 @@ class PlayerViewModel(
                     // startSession below is the FIRST network call this
                     // screen makes, not the second — no itemQuery round
                     // trip in front of it. initialAudioTrack/
-                    // initialSubtitleTrackId already carry what Detail
+                    // initialSubtitle already carry what Detail
                     // resolved (see PlaybackPrefetch), so there's no
                     // preference fallback to fall through to here — unlike
                     // the no-prefetch branch below, an id that doesn't
@@ -1057,7 +1068,7 @@ class PlayerViewModel(
                     _segments.value = prefetched.segments
                     _chapters.value = prefetched.chapters
                     seriesId = prefetched.parentId ?: itemId
-                    initialTrack = tracks.firstOrNull { it.id == initialSubtitleTrackId }
+                    initialPick = initialSubtitle ?: SubtitlePick.ForcedOnly
                 } else {
                     // No prefetch (auto-advance, the in-player "<"/">"
                     // buttons) — resolved BEFORE startSession, not
@@ -1139,8 +1150,8 @@ class PlayerViewModel(
                     // source it chose; an index carried in from the route
                     // (an explicit pick) still wins.
                     if (initialAudioTrack < 0) audioTrack = choice?.audioTrack ?: 0
-                    suspend fun remembered(): SubtitleTrack? = prefs.await().let { known ->
-                        resolveSubtitleTrack(
+                    suspend fun remembered(): SubtitlePick = prefs.await().let { known ->
+                        resolveSubtitlePick(
                             prefs = known,
                             seriesId = seriesId ?: itemId,
                             sourceScope = querySourceScope,
@@ -1148,16 +1159,18 @@ class PlayerViewModel(
                             tracks = tracks,
                         )
                     }
-                    val carriedLanguage = initialSubtitleLanguage
-                    val carried = if (carriedLanguage != null) {
-                        carriedSubtitleTrack(carriedLanguage, tracks, subtitleKindOrder(prefs.await()))
-                    } else {
-                        tracks.firstOrNull { it.id == initialSubtitleTrackId }
+                    val carried = when (val language = initialSubtitleLanguage) {
+                        null -> initialSubtitle?.takeIf { pick -> pick !is SubtitlePick.Track || tracks.any { it.id == pick.id } }
+                        SubtitlePick.OFF -> SubtitlePick.ForcedOnly
+                        SubtitlePick.NONE -> SubtitlePick.None
+                        else -> carriedSubtitleTrack(language, tracks, subtitleKindOrder(prefs.await()))
+                            ?.let { SubtitlePick.Track(it.id) }
                     }
-                    subtitlePickMade = carried != null || carriedLanguage == "off"
-                    initialTrack = if (subtitlePickMade) carried else remembered()
+                    subtitlePickMade = carried != null
+                    initialPick = carried ?: remembered()
                 }
-                _selectedSubtitleTrack.value = initialTrack
+                _subtitlePick.value = initialPick
+                showSubtitles()
                 // Logged like the session start below: which track a title
                 // opens with is preference resolution across three scopes
                 // and a media type the route had to carry, none of which is
@@ -1165,7 +1178,8 @@ class PlayerViewModel(
                 Log.d(
                     TAG,
                     "tracks resolved item=$itemId series=$seriesId library=$libraryId prefetched=${prefetched != null} " +
-                        "audio=$audioTrack subtitle=${initialTrack?.id} (carried sub=$initialSubtitleTrackId lang=$initialSubtitleLanguage)",
+                        "audio=$audioTrack subtitle=$initialPick showing=${_selectedSubtitleTrack.value?.id} " +
+                        "(carried sub=$initialSubtitle lang=$initialSubtitleLanguage)",
                 )
                 // Alongside the session start and the first buffering, so that
                 // those hide some of the time the TV takes. Only playing
@@ -1173,7 +1187,7 @@ class PlayerViewModel(
                 val display = async { awaitDisplay(sources.firstOrNull { it.sourceId == negotiatedSourceId }?.frameRate) }
                 // See startSessionAndAttach's doc for the offsetMs/
                 // startPositionMs reasoning (direct vs remux/transcode).
-                startSessionAndAttach(profile, startMs, burnPickOrNull(initialTrack), play = false)
+                startSessionAndAttach(profile, startMs, burnPickOrNull(_selectedSubtitleTrack.value), play = false)
                 display.await()
                 // Left for another app meanwhile: stay paused, as
                 // onForegrounded() expects.
@@ -1476,16 +1490,30 @@ class PlayerViewModel(
     /// client-side while the session actually expects a burn. Called
     /// right after every startSession, before attach() builds the
     /// MediaItem off [_subtitleTracks], so text/ass/overlay sideloading
-    /// always reflects THIS session. Re-resolves the current pick by id
-    /// against the fresh list rather than trusting its old delivery.
+    /// always reflects THIS session. Re-resolves the current pick against
+    /// the fresh list rather than trusting its old delivery.
     private fun applySessionSubtitleListing(session: StartSessionResponse) {
-        val fresh = session.subtitleListing.ifEmpty { return }
-        val selectedId = _selectedSubtitleTrack.value?.id
-        _subtitleTracks.value = fresh
-        _selectedSubtitleTrack.value = fresh.firstOrNull { it.id == selectedId }
+        _subtitleTracks.value = session.subtitleListing.ifEmpty { return }
+        showSubtitles()
     }
 
-    private fun restartSessionWithSubtitle(subtitleTrackId: Long?, revertTo: SubtitleTrack?) {
+    /// Works out the track on screen from the three things it follows from:
+    /// the pick, the audio and the list. Every change to one of those ends
+    /// here, so a forced track can't outlive the audio it belongs to.
+    private fun showSubtitles() {
+        val tracks = _subtitleTracks.value
+        // A pick this file turns out not to have plays as Off.
+        (_subtitlePick.value as? SubtitlePick.Track)?.let { pick ->
+            if (tracks.none { it.id == pick.id }) {
+                _subtitlePick.value = SubtitlePick.ForcedOnly
+                subtitlePickMade = false
+            }
+        }
+        _forcedSubtitleTrack.value = forcedSubtitleTrack(tracks, negotiatedAudio().getOrNull(audioTrack)?.language)
+        _selectedSubtitleTrack.value = shownSubtitleTrack(_subtitlePick.value, tracks, _forcedSubtitleTrack.value)
+    }
+
+    private fun restartSessionWithSubtitle(subtitleTrackId: Long?, revertTo: SubtitlePick) {
         viewModelScope.launch {
             try {
                 internalPause = true
@@ -1511,7 +1539,8 @@ class PlayerViewModel(
                 // The new session never started, so the old one is still
                 // valid — resume it and roll the picker back to the
                 // selection that's actually playing.
-                _selectedSubtitleTrack.value = revertTo
+                _subtitlePick.value = revertTo
+                showSubtitles()
                 internalPause = false
                 realPlayer.play()
                 _transientError.value = getApplication<Application>().getString(R.string.player_subtitle_switch_failed, e.readableMessage())
@@ -1788,7 +1817,7 @@ class PlayerViewModel(
     ///
     /// One track is one extra period and one fetch. The cost is that
     /// changing a text pick now re-prepares the item in place
-    /// (see [selectSubtitleTrack]) instead of being a pure track-selection
+    /// (see [selectSubtitle]) instead of being a pure track-selection
     /// override — about a second, against an episode that could not be
     /// watched.
     ///
@@ -1921,9 +1950,7 @@ class PlayerViewModel(
             .build()
     }
 
-    /// null clears selection ("Off"). Text-delivery switches are instant
-    /// (TrackSelectionOverride over already-sideloaded VTT configs, no
-    /// re-prepare); Ass/Overlay delivery is picked up by
+    /// A pick from the player's own menu. Ass/Overlay delivery is picked up by
     /// AssSubtitleOverlay/ImageSubtitleOverlay observing [selectedSubtitleTrack]
     /// + [subtitleSession] — neither needs a session restart, matching the
     /// hub's own rule that a text/ass/downloaded pick has no plan impact
@@ -1936,17 +1963,27 @@ class PlayerViewModel(
     /// only the hub can make, so a burn pick on either end of the
     /// switch restarts the session (see [restartSessionWithSubtitle])
     /// instead of the client-only override below.
-    fun selectSubtitleTrack(track: SubtitleTrack?) {
+    fun selectSubtitle(pick: SubtitlePick) {
+        val previousPick = _subtitlePick.value
         val previous = _selectedSubtitleTrack.value
-        _selectedSubtitleTrack.value = track
+        _subtitlePick.value = pick
         subtitlePickMade = true
-        rememberSubtitlePick(track)
+        showSubtitles()
+        rememberSubtitlePick(pick)
+        applyShownSubtitle(previous, revertTo = previousPick)
+    }
+
+    /// Puts [selectedSubtitleTrack] on screen in place of [previous].
+    private fun applyShownSubtitle(previous: SubtitleTrack?, revertTo: SubtitlePick) {
+        val track = _selectedSubtitleTrack.value
+        // Picking the forced track by name while Off already shows it, say.
+        if (track?.id == previous?.id) return
         if (previous?.delivery == "burn" || track?.delivery == "burn") {
             // burnPickOrNull, not track?.id: switching AWAY from a burn
             // to an overlay/text track must start the new session with
             // NO pick — passing an overlay track's id here would just
             // order a fresh burn of the new track instead of un-burning.
-            restartSessionWithSubtitle(burnPickOrNull(track), revertTo = previous)
+            restartSessionWithSubtitle(burnPickOrNull(track), revertTo)
         } else {
             // Text delivery lives on tracks attached at the START of the
             // CURRENT MediaItem (realPlayer.currentTracks), so this doesn't
@@ -1987,6 +2024,7 @@ class PlayerViewModel(
         rememberAudioLanguage(streams[index].language)
         if (isDirect) {
             applyAudioTrackSelectionOverride()
+            followAudio()
             return
         }
         val active = session ?: return
@@ -2002,6 +2040,8 @@ class PlayerViewModel(
                 // Same reasoning as handleSeek: offsetMs is the absolute
                 // position this fresh playlist begins at.
                 offsetMs = positionMs
+                // Before attach(), which builds the item around it.
+                showSubtitles()
                 attach(active, startPositionMs = 0, requestedAbsMs = positionMs)
                 internalPause = false
             } catch (e: CancellationException) {
@@ -2014,6 +2054,22 @@ class PlayerViewModel(
                     .getString(R.string.player_audio_switch_failed, e.readableMessage())
             }
         }
+    }
+
+    /// A direct session's audio switched from the player's own menu, by its
+    /// place among the file's audio tracks — the order [audioTrack] counts in
+    /// too, see [applyAudioTrackSelectionOverride].
+    fun directAudioPicked(index: Int) {
+        if (index !in negotiatedAudio().indices) return
+        audioTrack = index
+        followAudio()
+    }
+
+    /// The forced lines under Off belong to the audio, so they change with it.
+    private fun followAudio() {
+        val previous = _selectedSubtitleTrack.value
+        showSubtitles()
+        applyShownSubtitle(previous, revertTo = _subtitlePick.value)
     }
 
     /// An audio pick made from the player's own menu, which switches
@@ -2033,34 +2089,28 @@ class PlayerViewModel(
         }
     }
 
-    /// Two memory layers, the same pair the web client writes: the series
-    /// remembers the LANGUAGE, which is what carries into the next episode,
-    /// and this item remembers the exact row, the only spelling that can
-    /// name a downloaded or OCR track.
-    ///
+    /// What the next episode should open with: the current track's language,
+    /// never its id (see [initialSubtitleLanguage]), or which off. Null when
+    /// it's off only because this file had nothing the preferences asked for:
+    /// the next one may, so it gets to look for itself.
+    fun carriedSubtitleLanguage(): String? = when (val pick = _subtitlePick.value) {
+        is SubtitlePick.Track -> _selectedSubtitleTrack.value?.let(::rememberedLanguage)
+        else -> pick.routeValue().takeIf { subtitlePickMade }
+    }
+
     /// Fire-and-forget: a remembered pick that didn't save is not worth
     /// interrupting a film for. Chained rather than launched loose, so two
     /// picks in quick succession commit in the order they were made — each
     /// write is whole-state for its key, so the LAST one to land is the one
-    /// that sticks.
-    /// What the next episode should open with: the current pick's
-    /// language, never its id (see [initialSubtitleLanguage]). Null when it's
-    /// off only because this file had nothing the preferences asked for: the
-    /// next one may, so it gets to look for itself.
-    fun carriedSubtitleLanguage(): String? =
-        _selectedSubtitleTrack.value.let { track -> rememberedSubsValue(track).takeIf { track != null || subtitlePickMade } }
-
-    private fun rememberSubtitlePick(track: SubtitleTrack?) {
-        val series = seriesId ?: return
+    /// that sticks. Against the source actually playing: a track id means
+    /// nothing against a different file.
+    private fun rememberSubtitlePick(pick: SubtitlePick) {
+        val rows = subtitlePickPrefs(pick, _subtitleTracks.value, seriesId ?: return, sessionSourceScope())
         val previous = prefsJob
         prefsJob = viewModelScope.launch {
             previous?.join()
-            runCatching {
-                prefsRepo.put(series, PREF_SUBS, rememberedSubsValue(track))
-                // Against the source actually playing — a track id means
-                // nothing against a different file.
-                sessionSourceScope()?.let { prefsRepo.put(it, PREF_SUBS_TRACK, rememberedSubsTrackValue(track)) }
-            }.onFailure { Log.w(TAG, "failed to remember subtitle pick item=$itemId", it) }
+            runCatching { rows.forEach { prefsRepo.put(it.scope, it.key, it.value) } }
+                .onFailure { Log.w(TAG, "failed to remember subtitle pick item=$itemId", it) }
         }
     }
 

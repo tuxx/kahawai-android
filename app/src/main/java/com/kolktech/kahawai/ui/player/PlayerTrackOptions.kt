@@ -3,6 +3,7 @@ package com.kolktech.kahawai.ui.player
 import com.kolktech.kahawai.data.network.dto.ClientAudioStream
 import com.kolktech.kahawai.data.network.dto.SubtitleTrack
 import com.kolktech.kahawai.data.network.dto.languageDisplayName
+import com.kolktech.kahawai.playback.SubtitlePick
 
 /// One row in the side panel's pickers (subtitle, audio, speed, picture
 /// size). [summary] is what the Settings page shows as the row's current
@@ -14,11 +15,16 @@ internal data class TrackOption(
     val summary: String = title,
     val selected: Boolean = false,
     val enabled: Boolean = true,
+    /// False for the rows that turn subtitles off, which aren't counted.
+    val isTrack: Boolean = true,
 )
 
 /// The user-facing words [subtitleOption] needs. They come in from the
 /// caller's resources so the mapping itself stays plain and testable.
 internal data class SubtitleOptionStrings(
+    val off: String,
+    val forcedOnly: String,
+    val none: String,
     val embedded: String,
     val external: String,
     val downloaded: String,
@@ -48,6 +54,44 @@ internal fun subtitleLabelRemainder(label: String?): String? {
         .joinToString(" ")
         .trim(' ', '-', '|', '·', ',')
     return remainder.ifBlank { null }
+}
+
+/// One row of the subtitle picker and what choosing it means.
+internal data class SubtitleRow(val pick: SubtitlePick, val option: TrackOption)
+
+/// The whole subtitle picker. [forced] is the track Off shows with the audio
+/// being played: Off says so, and only then is there a second, quieter off
+/// worth offering. Without one the two are the same thing, so a remembered
+/// None reads as Off, and choosing it again keeps it.
+internal fun subtitleRows(
+    tracks: List<SubtitleTrack>,
+    forced: SubtitleTrack?,
+    pick: SubtitlePick,
+    strings: SubtitleOptionStrings,
+): List<SubtitleRow> = buildList {
+    if (forced == null) {
+        val off = if (pick == SubtitlePick.None) SubtitlePick.None else SubtitlePick.ForcedOnly
+        add(SubtitleRow(off, TrackOption(strings.off, selected = pick == off, isTrack = false)))
+    } else {
+        val language = languageDisplayName(forced.language) ?: forced.language
+        add(
+            SubtitleRow(
+                SubtitlePick.ForcedOnly,
+                TrackOption(
+                    title = strings.off,
+                    detail = listOfNotNull(strings.forcedOnly, language).joinToString(" · "),
+                    summary = "${strings.off} · ${strings.forcedOnly}",
+                    selected = pick == SubtitlePick.ForcedOnly,
+                    isTrack = false,
+                ),
+            ),
+        )
+        add(SubtitleRow(SubtitlePick.None, TrackOption(strings.none, selected = pick == SubtitlePick.None, isTrack = false)))
+    }
+    tracks.forEach { track ->
+        val row = SubtitlePick.Track(track.id)
+        add(SubtitleRow(row, subtitleOption(track, selected = pick == row, strings = strings)))
+    }
 }
 
 internal fun subtitleOption(track: SubtitleTrack, selected: Boolean, strings: SubtitleOptionStrings): TrackOption {

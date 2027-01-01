@@ -35,8 +35,15 @@ class TrackChoiceTest {
     /// migrated these rows to and the web client writes.
     private val sourceScope = sourcePreferenceScope("copy1", 3)
 
-    private fun resolve(prefs: List<Pref>, tracks: List<SubtitleTrack>, mediaType: String = "movie") =
-        resolveSubtitleTrack(prefs, seriesId = "show1", sourceScope = sourceScope, mediaType = mediaType, tracks = tracks)
+    private fun pick(prefs: List<Pref>, tracks: List<SubtitleTrack>, mediaType: String = "movie") =
+        resolveSubtitlePick(prefs, seriesId = "show1", sourceScope = sourceScope, mediaType = mediaType, tracks = tracks)
+
+    /// The track picked, null for either kind of off.
+    private fun resolve(prefs: List<Pref>, tracks: List<SubtitleTrack>): SubtitleTrack? =
+        (pick(prefs, tracks) as? SubtitlePick.Track)?.let { picked -> tracks.single { it.id == picked.id } }
+
+    /// An account that wants subtitles with its films.
+    private val on = Pref("", "subs.mode.movie", "on")
 
     private val regularFirst = subtitleKindOrder(emptyList())
 
@@ -63,20 +70,15 @@ class TrackChoiceTest {
         assertNull(resolve(prefs, tracks))
     }
 
-    /// The player route encodes "no subtitle" as a sentinel and everything
-    /// else as the id itself. -1 cannot be that sentinel: the hub issues
-    /// negative ids for embedded tracks, so -1 and -2 are real picks and a
-    /// `>= 0` test threw every embedded selection away at the route
-    /// boundary. See Routes.NO_SUBTITLE_TRACK.
+    /// The hub issues negative ids for embedded tracks, so -1 and -2 are real
+    /// picks and no number can stand for "off".
     @Test
-    fun `negative track ids are real picks, not a no-subtitle sentinel`() {
-        val embedded = listOf(track(-1, "en"), track(-2, "en"), track(1, "fr"))
-        // Every id the hub can issue must survive a round trip that only
-        // treats the reserved sentinel as "none".
-        for (id in embedded.map { it.id }) {
-            assertEquals(id, id.takeIf { it != Long.MIN_VALUE })
-        }
-        assertNull(Long.MIN_VALUE.takeIf { it != Long.MIN_VALUE })
+    fun `every pick survives the player route`() {
+        val picks = listOf(-1L, -2L, 1L).map(SubtitlePick::Track) + SubtitlePick.ForcedOnly + SubtitlePick.None
+        for (pick in picks) assertEquals(pick, SubtitlePick.fromRoute(pick.routeValue()))
+        // Nothing chosen, which is not the same as off.
+        assertNull(SubtitlePick.fromRoute(""))
+        assertNull(SubtitlePick.fromRoute(null))
     }
 
     @Test
@@ -85,10 +87,9 @@ class TrackChoiceTest {
         val prefs = listOf(Pref("source:copy1:3", "subs.track", "-2"))
         val tracks = listOf(track(-2, "en"), track(1, "nl"))
         assertEquals(-2L, resolve(prefs, tracks)?.id)
-        assertEquals("-2", rememberedSubsTrackValue(track(-2, "en")))
     }
 
-    // resolveSubtitleTrack
+    // resolveSubtitlePick
 
     @Test
     fun `this item's exact track beats every wishlist`() {
@@ -119,20 +120,20 @@ class TrackChoiceTest {
 
     @Test
     fun `a title watched without subtitles opens without them`() {
-        val prefs = listOf(Pref("show1", "subs", "off"), Pref("", "subs.movie", "en"))
+        val prefs = listOf(Pref("show1", "subs", "off"), Pref("", "subs.movie", "en"), on)
         assertNull(resolve(prefs, listOf(track(1, "en"))))
     }
 
     @Test
     fun `the series memory beats the account's list`() {
-        val prefs = listOf(Pref("show1", "subs", "ja"), Pref("", "subs.movie", "en"))
+        val prefs = listOf(Pref("show1", "subs", "ja"), Pref("", "subs.movie", "en"), on)
         val tracks = listOf(track(1, "en"), track(2, "ja"))
         assertEquals(2L, resolve(prefs, tracks)?.id)
     }
 
     @Test
     fun `the account's list is tried in order, for this media type`() {
-        val prefs = listOf(Pref("", "subs.movie", "de, nl,en"), Pref("", "subs.show", "ja"))
+        val prefs = listOf(Pref("", "subs.movie", "de, nl,en"), Pref("", "subs.show", "ja"), on)
         val tracks = listOf(track(1, "en"), track(2, "nl"))
         assertEquals(2L, resolve(prefs, tracks)?.id)
         assertNull(resolve(prefs, listOf(track(3, "ja"))))
@@ -141,6 +142,87 @@ class TrackChoiceTest {
     @Test
     fun `nothing remembered and nothing preferred opens without subtitles`() {
         assertNull(resolve(emptyList(), listOf(track(1, "en"))))
+    }
+
+    @Test
+    fun `the media type's mode decides what its languages are for`() {
+        val tracks = listOf(track(1, "en"))
+        fun mode(vararg stored: Pref) = pick(listOf(Pref("", "subs.movie", "en"), *stored), tracks)
+        assertEquals(SubtitlePick.Track(1), mode(on))
+        assertEquals(SubtitlePick.ForcedOnly, mode(Pref("", "subs.mode.movie", "forced")))
+        assertEquals(SubtitlePick.None, mode(Pref("", "subs.mode.movie", "none")))
+        // Unset is off with forced lines, and another type's mode is its own.
+        assertEquals(SubtitlePick.ForcedOnly, mode())
+        assertEquals(SubtitlePick.ForcedOnly, mode(Pref("", "subs.mode.show", "none")))
+    }
+
+    @Test
+    fun `on without a language the file has is off with forced lines`() {
+        assertEquals(SubtitlePick.ForcedOnly, pick(listOf(on), listOf(track(1, "en"))))
+        assertEquals(SubtitlePick.ForcedOnly, pick(listOf(on, Pref("", "subs.movie", "nl")), listOf(track(1, "en"))))
+    }
+
+    @Test
+    fun `a title's own choice beats the mode, either way`() {
+        val none = Pref("", "subs.mode.movie", "none")
+        val titleNone = Pref("show1", "subs.mode", "none")
+        val tracks = listOf(track(1, "en"))
+        assertEquals(SubtitlePick.Track(1), pick(listOf(none, Pref("show1", "subs", "en")), tracks))
+        // Where there is none of its language, None is still none.
+        assertEquals(SubtitlePick.None, pick(listOf(none, Pref("show1", "subs", "fr")), tracks))
+        assertEquals(SubtitlePick.ForcedOnly, pick(listOf(none, Pref("show1", "subs", "off")), tracks))
+        assertEquals(SubtitlePick.None, pick(listOf(Pref("show1", "subs", "off"), titleNone), tracks))
+        // Left over from an earlier None, it says nothing about a language.
+        assertEquals(SubtitlePick.ForcedOnly, pick(listOf(Pref("show1", "subs", "fr"), titleNone), tracks))
+    }
+
+    // forcedSubtitleTrack, shownSubtitleTrack
+
+    @Test
+    fun `off shows the forced track in the language of the audio`() {
+        val tracks = listOf(track(1, "en"), track(2, "en", forced = true), track(3, "nl", forced = true))
+        assertEquals(2L, forcedSubtitleTrack(tracks, "en")?.id)
+        assertEquals(3L, forcedSubtitleTrack(tracks, "nld")?.id)
+        // Nobody translated the Japanese dialogue: signs alone would be odd.
+        assertNull(forcedSubtitleTrack(tracks, "ja"))
+    }
+
+    @Test
+    fun `an unknown language matches nothing, not even itself`() {
+        for (unknown in listOf(null, "", "und", "mul", "zxx")) {
+            assertNull(forcedSubtitleTrack(listOf(track(1, unknown, forced = true)), unknown))
+        }
+    }
+
+    @Test
+    fun `forced lines never cost an encode and are never commentary`() {
+        assertNull(forcedSubtitleTrack(listOf(track(1, forced = true, delivery = "burn", format = "pgs")), "en"))
+        assertNull(forcedSubtitleTrack(listOf(track(1, forced = true, delivery = "none")), "en"))
+        assertNull(forcedSubtitleTrack(listOf(track(1, forced = true, commentary = true)), "en"))
+    }
+
+    @Test
+    fun `of several forced tracks, plain before SDH, text before pictures, then the best drawn`() {
+        val worstFirst = listOf(
+            track(1, forced = true, sdh = true, delivery = "ass", format = "ass"),
+            track(2, forced = true, delivery = "overlay", format = "pgs"),
+            track(3, forced = true, delivery = "text"),
+            track(4, forced = true, delivery = "overlay", format = "ass"),
+            track(5, forced = true, delivery = "ass", format = "ass"),
+        )
+        for (count in worstFirst.indices) {
+            assertEquals(worstFirst[count].id, forcedSubtitleTrack(worstFirst.take(count + 1), "en")?.id)
+        }
+    }
+
+    @Test
+    fun `only off follows the audio, a track chosen by hand stays`() {
+        val tracks = listOf(track(1, "en"), track(2, "en", forced = true))
+        fun shown(pick: SubtitlePick, audio: String) = shownSubtitleTrack(pick, tracks, forcedSubtitleTrack(tracks, audio))?.id
+        assertEquals(listOf(2L, null), listOf("en", "ja").map { shown(SubtitlePick.ForcedOnly, it) })
+        assertEquals(listOf(1L, 1L), listOf("en", "ja").map { shown(SubtitlePick.Track(1), it) })
+        assertEquals(listOf(2L, 2L), listOf("en", "ja").map { shown(SubtitlePick.Track(2), it) })
+        assertEquals(listOf(null, null), listOf("en", "ja").map { shown(SubtitlePick.None, it) })
     }
 
     // pickSubtitleTrack
@@ -192,7 +274,7 @@ class TrackChoiceTest {
     @Test
     fun `without a preferred type, full dialogue beats SDH beats forced`() {
         val tracks = listOf(track(1, forced = true), track(2, sdh = true), track(3))
-        val prefs = listOf(Pref("", "subs.movie", "en"))
+        val prefs = listOf(Pref("", "subs.movie", "en"), on)
         assertEquals(3L, resolve(prefs, tracks)?.id)
         assertEquals(2L, resolve(prefs, tracks.take(2))?.id)
         assertEquals(1L, resolve(prefs, tracks.take(1))?.id)
@@ -206,7 +288,7 @@ class TrackChoiceTest {
             track(3, delivery = "ass", format = "ass", sdh = true),
             track(4, delivery = "ass", format = "ass", forced = true),
         )
-        val prefs = listOf(Pref("", "subs.movie", "en"), Pref("", "subs.kind", "sdh"))
+        val prefs = listOf(Pref("", "subs.movie", "en"), Pref("", "subs.kind", "sdh"), on)
         assertEquals(3L, resolve(prefs, tracks)?.id)
         assertEquals(2L, resolve(prefs, tracks.filter { it.id != 3L })?.id)
         assertEquals(1L, resolve(prefs, tracks.filter { !it.hearingImpaired })?.id)
@@ -217,7 +299,7 @@ class TrackChoiceTest {
     @Test
     fun `language comes before type, and an exact pick before both`() {
         val tracks = listOf(track(1, "en", forced = true), track(2, "nl", sdh = true), track(3, "nl"))
-        val account = listOf(Pref("", "subs.movie", "en,nl"), Pref("", "subs.kind", "sdh"))
+        val account = listOf(Pref("", "subs.movie", "en,nl"), Pref("", "subs.kind", "sdh"), on)
         assertEquals(1L, resolve(account, tracks)?.id)
         assertEquals(3L, resolve(account + Pref("source:copy1:3", "subs.track", "3"), tracks)?.id)
     }
@@ -247,7 +329,7 @@ class TrackChoiceTest {
     fun `a series that remembers an old track number uses the account's list`() {
         val tracks = listOf(track(1, "nl"), track(2, "en"))
         for (old in listOf("#3", "7", "-2")) {
-            assertEquals(2L, resolve(listOf(Pref("show1", "subs", old), Pref("", "subs.movie", "en")), tracks)?.id)
+            assertEquals(2L, resolve(listOf(Pref("show1", "subs", old), Pref("", "subs.movie", "en"), on), tracks)?.id)
         }
     }
 
@@ -323,18 +405,46 @@ class TrackChoiceTest {
         // The preferred type applies to every kind of media alike.
         assertEquals(false, needsMediaType(listOf(Pref("", "subs.kind", "sdh"))))
         assertEquals(true, needsMediaType(listOf(Pref("", "subs.movie", "en"))))
+        assertEquals(true, needsMediaType(listOf(Pref("", "subs.mode.movie", "none"))))
         assertEquals(true, needsMediaType(listOf(Pref("", "audio.movie", "ja"))))
     }
 
     // what a pick writes
 
+    private fun written(pick: SubtitlePick, tracks: List<SubtitleTrack> = emptyList()) =
+        subtitlePickPrefs(pick, tracks, "show1", sourceScope).map { Triple(it.scope, it.key, it.value) }
+
     @Test
-    fun `a pick remembers its language, a track without one 'any', and none 'off'`() {
-        assertEquals("nl", rememberedSubsValue(track(1, "NL")))
-        assertEquals("any", rememberedSubsValue(track(1, null)))
-        assertEquals("off", rememberedSubsValue(null))
-        assertEquals("1", rememberedSubsTrackValue(track(1)))
-        assertEquals("", rememberedSubsTrackValue(null))
+    fun `a track is remembered by language for the series and exactly for the file`() {
+        val exact = Triple("source:copy1:3", "subs.track", "-2")
+        assertEquals(
+            listOf(Triple("show1", "subs", "nl"), exact),
+            written(SubtitlePick.Track(-2), listOf(track(-2, "NL"))),
+        )
+        assertEquals(
+            listOf(Triple("show1", "subs", "any"), exact),
+            written(SubtitlePick.Track(-2), listOf(track(-2, null))),
+        )
+    }
+
+    @Test
+    fun `either off forgets the exact track, and says which off it is`() {
+        fun off(mode: String) = listOf(
+            Triple("show1", "subs", "off"),
+            Triple("show1", "subs.mode", mode),
+            Triple("source:copy1:3", "subs.track", ""),
+        )
+        assertEquals(off(""), written(SubtitlePick.ForcedOnly))
+        assertEquals(off("none"), written(SubtitlePick.None))
+    }
+
+    @Test
+    fun `what a pick writes resolves to that pick again`() {
+        val tracks = listOf(track(1, "en"), track(2, "nl"))
+        for (pick in listOf(SubtitlePick.Track(2), SubtitlePick.ForcedOnly, SubtitlePick.None)) {
+            val account = listOf(Pref("", "subs.movie", "en"), on)
+            assertEquals(pick, pick(account + subtitlePickPrefs(pick, tracks, "show1", sourceScope).filter { it.value != "" }, tracks))
+        }
     }
 
     // carriedSubtitleTrack
@@ -347,11 +457,6 @@ class TrackChoiceTest {
         // Episode 1 had English at id 2; in episode 2 id 2 is German.
         val next = listOf(track(1, "nl"), track(2, "de"), track(3, "en"))
         assertEquals(3L, carriedSubtitleTrack("en", next)?.id)
-    }
-
-    @Test
-    fun `a carried off opens with none`() {
-        assertNull(carriedSubtitleTrack("off", listOf(track(1, "en"))))
     }
 
     @Test

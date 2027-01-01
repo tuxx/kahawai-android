@@ -1,6 +1,7 @@
 package com.kolktech.kahawai.ui.player
 
 import com.kolktech.kahawai.data.network.dto.SubtitleTrack
+import com.kolktech.kahawai.playback.SubtitlePick
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +10,9 @@ import org.junit.Test
 class PlayerTrackOptionsTest {
 
     private val strings = SubtitleOptionStrings(
+        off = "Off",
+        forcedOnly = "Forced only",
+        none = "None",
         embedded = "Embedded",
         external = "External",
         downloaded = "Downloaded",
@@ -72,6 +76,48 @@ class PlayerTrackOptionsTest {
         assertEquals(listOf("SDH"), badges(track(label = "English SDH").copy(hearingImpaired = true)))
         assertEquals(listOf("CC"), badges(track(label = "English (CC)").copy(hearingImpaired = true)))
         assertEquals(emptyList<String>(), badges(track(label = "Director's commentary").copy(commentary = true)))
+    }
+
+    // subtitleRows
+
+    private val full = track().copy(id = 1)
+    private val forced = track().copy(id = -2, forced = true)
+
+    private fun rows(pick: SubtitlePick, forced: SubtitleTrack? = this.forced) =
+        subtitleRows(listOf(full, this.forced), forced, pick, strings)
+
+    @Test
+    fun `off says what it still shows, next to a none that shows nothing`() {
+        val rows = rows(SubtitlePick.ForcedOnly)
+        assertEquals(
+            listOf(SubtitlePick.ForcedOnly, SubtitlePick.None, SubtitlePick.Track(1), SubtitlePick.Track(-2)),
+            rows.map { it.pick },
+        )
+        assertEquals("Off", rows[0].option.title)
+        assertEquals("Forced only · English", rows[0].option.detail)
+        assertEquals("Off · Forced only", rows[0].option.summary)
+        // The forced track on screen wasn't what was chosen.
+        assertEquals(listOf(true, false, false, false), rows.map { it.option.selected })
+        assertEquals(2, rows.count { it.option.isTrack })
+    }
+
+    @Test
+    fun `the chosen row is the selected one`() {
+        assertEquals(1, rows(SubtitlePick.None).indexOfFirst { it.option.selected })
+        assertEquals(3, rows(SubtitlePick.Track(-2)).indexOfFirst { it.option.selected })
+    }
+
+    @Test
+    fun `without forced lines there is one off, whichever was chosen`() {
+        for (pick in listOf(SubtitlePick.ForcedOnly, SubtitlePick.None)) {
+            val rows = rows(pick, forced = null)
+            assertEquals(3, rows.size)
+            assertEquals("Off", rows[0].option.summary)
+            assertNull(rows[0].option.detail)
+            assertEquals(true, rows[0].option.selected)
+            // Choosing it again doesn't turn a None into forced lines.
+            assertEquals(pick, rows[0].pick)
+        }
     }
 
     @Test

@@ -42,6 +42,7 @@ import com.kolktech.kahawai.ui.detail.SeasonFilter
 import com.kolktech.kahawai.ui.home.HomeScreen
 import com.kolktech.kahawai.ui.library.LibraryScreen
 import com.kolktech.kahawai.ui.login.LoginScreen
+import com.kolktech.kahawai.playback.SubtitlePick
 import com.kolktech.kahawai.ui.player.PlaybackPrefetch
 import com.kolktech.kahawai.ui.player.PlayerScreen
 import com.kolktech.kahawai.ui.search.SearchScreen
@@ -56,13 +57,6 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 }
 
 private object Routes {
-    /// "No subtitle" on the player route. NOT -1: the hub numbers embedded
-    /// subtitle tracks NEGATIVELY (a listing reads e.g. [1, 2, -1, -2]), so
-    /// -1 is a real track id and the old sentinel silently swallowed every
-    /// embedded pick on its way into the player. Long.MIN_VALUE cannot
-    /// collide with an id the hub issues.
-    const val NO_SUBTITLE_TRACK = Long.MIN_VALUE
-
     const val SETUP = "setup"
     const val LOGIN = "login"
     const val HOME = "home"
@@ -72,7 +66,7 @@ private object Routes {
     const val LIBRARY = "library/{libraryId}?name={name}"
     const val DETAIL = "detail/{itemId}?library={library}&season={season}"
     const val PLAYER =
-        "player/{itemId}?startMs={startMs}&audioTrack={audioTrack}&subtitleTrack={subtitleTrack}" +
+        "player/{itemId}?startMs={startMs}&audioTrack={audioTrack}&subtitle={subtitle}" +
             "&subtitleLang={subtitleLang}&library={library}&prefetch={prefetch}"
     fun library(libraryId: String, name: String) = "library/$libraryId?name=${Uri.encode(name)}"
     /// [libraryId] is carried the way the web client carries it in the
@@ -95,8 +89,8 @@ private object Routes {
     /// Kept last in the query string and JSON-then-percent-encoded as a
     /// whole so its own `&`/`=` characters can never be mistaken for a
     /// route delimiter.
-    fun player(itemId: String, startMs: Long, audioTrack: Int, subtitleTrackId: Long?, libraryId: String, prefetch: PlaybackPrefetch? = null) =
-        "player/$itemId?startMs=$startMs&audioTrack=$audioTrack&subtitleTrack=${subtitleTrackId ?: NO_SUBTITLE_TRACK}" +
+    fun player(itemId: String, startMs: Long, audioTrack: Int, subtitle: SubtitlePick?, libraryId: String, prefetch: PlaybackPrefetch? = null) =
+        "player/$itemId?startMs=$startMs&audioTrack=$audioTrack&subtitle=${subtitle?.routeValue().orEmpty()}" +
             "&library=$libraryId" +
             "&prefetch=${prefetch?.let { Uri.encode(apiJson.encodeToString(PlaybackPrefetch.serializer(), it)) }.orEmpty()}"
     /// Another episode of the show the player is on (auto-advance, the
@@ -345,8 +339,8 @@ fun KahawaiNavGraph(app: KahawaiApp, modifier: Modifier = Modifier) {
                 repo = catalogRepository,
                 onOpenSeason = { number -> navController.navigate(Routes.season(itemId, libraryId, number)) },
                 onOpenItem = { childId, childLibraryId -> navController.navigate(Routes.detail(childId, childLibraryId)) },
-                onPlay = { playId, startMs, audioTrack, subtitleTrackId, prefetch ->
-                    navController.navigate(Routes.player(playId, startMs, audioTrack, subtitleTrackId, libraryId, prefetch))
+                onPlay = { playId, startMs, audioTrack, subtitle, prefetch ->
+                    navController.navigate(Routes.player(playId, startMs, audioTrack, subtitle, libraryId, prefetch))
                 },
                 // Through the episode's own page, so the stack is the same
                 // as having opened it and pressed Play: back from the
@@ -368,10 +362,7 @@ fun KahawaiNavGraph(app: KahawaiApp, modifier: Modifier = Modifier) {
                 navArgument("itemId") { type = NavType.StringType },
                 navArgument("startMs") { type = NavType.LongType; defaultValue = 0L },
                 navArgument("audioTrack") { type = NavType.IntType; defaultValue = -1 },
-                navArgument("subtitleTrack") {
-                    type = NavType.LongType
-                    defaultValue = Routes.NO_SUBTITLE_TRACK
-                },
+                navArgument("subtitle") { type = NavType.StringType; defaultValue = "" },
                 navArgument("subtitleLang") { type = NavType.StringType; defaultValue = "" },
                 navArgument("library") { type = NavType.StringType; defaultValue = "" },
                 navArgument("prefetch") { type = NavType.StringType; defaultValue = "" },
@@ -380,8 +371,7 @@ fun KahawaiNavGraph(app: KahawaiApp, modifier: Modifier = Modifier) {
             val itemId = backStackEntry.arguments?.getString("itemId") ?: return@composable
             val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
             val audioTrack = backStackEntry.arguments?.getInt("audioTrack") ?: -1
-            val subtitleTrack =
-                backStackEntry.arguments?.getLong("subtitleTrack") ?: Routes.NO_SUBTITLE_TRACK
+            val subtitle = SubtitlePick.fromRoute(backStackEntry.arguments?.getString("subtitle"))
             val subtitleLang = backStackEntry.arguments?.getString("subtitleLang")?.takeIf { it.isNotEmpty() }
             // An episode is in the same library as the one that opened it,
             // so this rides the whole way through a binge (see Routes.detail).
@@ -398,9 +388,7 @@ fun KahawaiNavGraph(app: KahawaiApp, modifier: Modifier = Modifier) {
                 startMs = startMs,
                 appSettingsStore = app.appSettingsStore,
                 initialAudioTrack = audioTrack,
-                // Only the sentinel means "none" — a negative id is a real
-                // embedded track (see Routes.NO_SUBTITLE_TRACK).
-                initialSubtitleTrackId = subtitleTrack.takeIf { it != Routes.NO_SUBTITLE_TRACK },
+                initialSubtitle = subtitle,
                 initialSubtitleLanguage = subtitleLang,
                 libraryId = libraryId,
                 prefetch = prefetch,

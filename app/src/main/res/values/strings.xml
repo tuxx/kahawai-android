@@ -8,6 +8,8 @@
     <string name="search">Search</string>
     <string name="default_label">Default</string>
     <string name="subtitle_off">Off</string>
+    <string name="subtitle_forced_only">Forced only</string>
+    <string name="subtitle_none">None</string>
     <string name="subtitles">Subtitles</string>
     <string name="audio">Audio</string>
     <string name="watched">Watched</string>
