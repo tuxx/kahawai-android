@@ -25,11 +25,13 @@ internal data class SubtitleOptionStrings(
     val ocr: String,
     val burnedIn: String,
     val machine: String,
+    val commentary: String,
 )
 
 /// Accessibility markers worth a chip of their own. A provider puts them
 /// in the release label ("English SDH", "Forced"), so they're pulled out of
-/// it by word, case-insensitively.
+/// it by word, case-insensitively. The hub's flags add what a label leaves
+/// out (see [subtitleOption]).
 private val SUBTITLE_BADGE_WORDS = listOf("SDH", "CC", "Forced")
 
 internal fun subtitleBadges(label: String?): List<String> {
@@ -53,7 +55,16 @@ internal fun subtitleOption(track: SubtitleTrack, selected: Boolean, strings: Su
         ?: track.language?.takeIf { it.isNotBlank() }
         ?: subtitleLabelRemainder(track.label)
         ?: track.format.uppercase()
-    val badges = subtitleBadges(track.label) + listOfNotNull(strings.machine.takeIf { track.machine })
+    val named = subtitleBadges(track.label)
+    val badges = SUBTITLE_BADGE_WORDS.filter { badge ->
+        badge in named ||
+            // CC already says it's for the hard of hearing.
+            (badge == "SDH" && track.hearingImpaired && "CC" !in named) ||
+            (badge == "Forced" && track.forced)
+    } + listOfNotNull(
+        strings.commentary.takeIf { track.commentary && track.label?.contains("commentary", ignoreCase = true) != true },
+        strings.machine.takeIf { track.machine },
+    )
     val origin = when (track.origin) {
         "embedded" -> strings.embedded
         "sidecar" -> strings.external

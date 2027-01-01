@@ -147,6 +147,7 @@
     <string name="subtitle_origin_ocr">OCR</string>
     <string name="subtitle_burned_in">Burned in</string>
     <string name="subtitle_badge_machine">Auto</string>
+    <string name="subtitle_badge_commentary">Commentary</string>
     <string name="brightness_percent">Brightness %1$d%%</string>
     <string name="volume_percent">Volume %1$d%%</string>
     <string name="seek_forward">%1$ss ⏩</string>

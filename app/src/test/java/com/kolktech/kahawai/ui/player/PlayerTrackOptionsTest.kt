@@ -15,6 +15,7 @@ class PlayerTrackOptionsTest {
         ocr = "OCR",
         burnedIn = "Burned in",
         machine = "Auto",
+        commentary = "Commentary",
     )
 
     private fun track(
@@ -60,6 +61,17 @@ class PlayerTrackOptionsTest {
         assertEquals(listOf("SDH"), option.badges)
         assertEquals("Latin American · SRT · Embedded", option.detail)
         assertEquals("Spanish · SDH", option.summary)
+    }
+
+    @Test
+    fun `the hub's flags become badges when the label doesn't say it`() {
+        fun badges(track: SubtitleTrack) = subtitleOption(track, false, strings).badges
+        assertEquals(listOf("SDH", "Forced"), badges(track().copy(forced = true, hearingImpaired = true)))
+        assertEquals(listOf("Commentary"), badges(track().copy(commentary = true)))
+        // Already in the name: said once.
+        assertEquals(listOf("SDH"), badges(track(label = "English SDH").copy(hearingImpaired = true)))
+        assertEquals(listOf("CC"), badges(track(label = "English (CC)").copy(hearingImpaired = true)))
+        assertEquals(emptyList<String>(), badges(track(label = "Director's commentary").copy(commentary = true)))
     }
 
     @Test

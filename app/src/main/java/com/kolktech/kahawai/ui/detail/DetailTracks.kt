@@ -90,6 +90,7 @@ internal fun PlaybackOptions(
         ocr = stringResource(R.string.subtitle_origin_ocr),
         burnedIn = stringResource(R.string.subtitle_burned_in),
         machine = stringResource(R.string.subtitle_badge_machine),
+        commentary = stringResource(R.string.subtitle_badge_commentary),
     )
     val subtitles = listOf(TrackOption(stringResource(R.string.subtitle_off), selected = selectedSubtitleTrack == null)) +
         subtitleTracks.map { subtitleOption(it, it.id == selectedSubtitleTrack?.id, subtitleStrings) }

@@ -19,6 +19,9 @@ data class SubtitleTrack(
     val format: String, // srt/vtt/ass/ssa/pgs/vobsub/dvdsub/...
     val language: String? = null,
     val label: String? = null,
+    val forced: Boolean = false,
+    val hearingImpaired: Boolean = false,
+    val commentary: Boolean = false,
     val machine: Boolean = false,
     val derivedFrom: Long? = null,
     val delivery: String,

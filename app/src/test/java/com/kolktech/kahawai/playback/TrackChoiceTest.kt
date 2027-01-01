@@ -1,5 +1,6 @@
 package com.kolktech.kahawai.playback
 
+import com.kolktech.kahawai.data.network.apiJson
 import com.kolktech.kahawai.data.network.dto.ClientAudioStream
 import com.kolktech.kahawai.data.network.dto.Pref
 import com.kolktech.kahawai.data.network.dto.SubtitleTrack
@@ -280,6 +281,14 @@ class TrackChoiceTest {
     fun `a carried language follows a client-rendered bitmap pick`() {
         val next = listOf(track(1, "de"), track(2, "en", delivery = "overlay", format = "pgs"))
         assertEquals(2L, carriedSubtitleTrack("en", next)?.id)
+    }
+
+    @Test
+    fun `the hub's track flags are read from its answer`() {
+        val row = """{"id":1,"item_id":"ep1","origin":"embedded","format":"srt","delivery":"text",
+            "forced":true,"hearing_impaired":true,"commentary":true}"""
+        val track = apiJson.decodeFromString<SubtitleTrack>(row)
+        assertEquals(listOf(true, true, true), listOf(track.forced, track.hearingImpaired, track.commentary))
     }
 
     @Test

@@ -1474,6 +1474,7 @@ private fun PlayerContent(
                     ocr = localResources.getString(R.string.subtitle_origin_ocr),
                     burnedIn = localResources.getString(R.string.subtitle_burned_in),
                     machine = localResources.getString(R.string.subtitle_badge_machine),
+                    commentary = localResources.getString(R.string.subtitle_badge_commentary),
                 )
                 val audio = if (viewModel.isDirect) {
                     val nameProvider = DefaultTrackNameProvider(localResources)
