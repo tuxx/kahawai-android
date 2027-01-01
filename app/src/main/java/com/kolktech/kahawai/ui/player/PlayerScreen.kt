@@ -227,11 +227,12 @@ fun PlayerScreen(
     onHome: () -> Unit,
     /// [subtitleLanguage] is the current pick as
     /// PlayerViewModel.carriedSubtitleLanguage spells it — a language,
-    /// never a track id, which only means something within one file.
-    onNextEpisode: (itemId: String, subtitleLanguage: String) -> Unit = { _, _ -> },
+    /// never a track id, which only means something within one file. Null
+    /// leaves the next episode to the preferences.
+    onNextEpisode: (itemId: String, subtitleLanguage: String?) -> Unit = { _, _ -> },
     /// Any other episode of the show, from the side panel's episode list,
     /// opened at [startMs] (its resume point, or 0).
-    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String) -> Unit = { _, _, _ -> },
+    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String?) -> Unit = { _, _, _ -> },
     initialAudioTrack: Int = -1,
     initialSubtitleTrackId: Long? = null,
     initialSubtitleLanguage: String? = null,
@@ -449,8 +450,8 @@ private fun PlayerContent(
     appSettingsStore: AppSettingsStore,
     onClose: () -> Unit,
     onHome: () -> Unit,
-    onNextEpisode: (itemId: String, subtitleLanguage: String) -> Unit,
-    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String) -> Unit,
+    onNextEpisode: (itemId: String, subtitleLanguage: String?) -> Unit,
+    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String?) -> Unit,
 ) {
     val context = LocalContext.current
     // Strings for the side panel and skip button: configuration-aware,

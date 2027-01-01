@@ -103,8 +103,9 @@ private object Routes {
     /// in-player episode buttons). Carries the subtitle LANGUAGE rather
     /// than a track id: the hub numbers tracks by position within each
     /// file, so the same id in the next episode can be another language.
-    fun episodePlayer(itemId: String, startMs: Long, subtitleLanguage: String, libraryId: String) =
-        "player/$itemId?startMs=$startMs&audioTrack=-1&subtitleLang=${Uri.encode(subtitleLanguage)}&library=$libraryId"
+    /// Null leaves that episode to the remembered preferences.
+    fun episodePlayer(itemId: String, startMs: Long, subtitleLanguage: String?, libraryId: String) =
+        "player/$itemId?startMs=$startMs&audioTrack=-1&subtitleLang=${Uri.encode(subtitleLanguage.orEmpty())}&library=$libraryId"
 }
 
 @Composable

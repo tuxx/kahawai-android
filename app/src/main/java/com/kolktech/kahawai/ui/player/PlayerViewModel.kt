@@ -860,6 +860,10 @@ class PlayerViewModel(
     private val _selectedSubtitleTrack = MutableStateFlow<SubtitleTrack?>(null)
     val selectedSubtitleTrack: StateFlow<SubtitleTrack?> = _selectedSubtitleTrack
 
+    /// Whether the viewer made that choice, here or in the episode before,
+    /// rather than it being what the preferences came to for this file.
+    private var subtitlePickMade = false
+
     private val _subtitleSession = MutableStateFlow<SubtitleSession?>(null)
     val subtitleSession: StateFlow<SubtitleSession?> = _subtitleSession
 
@@ -1145,11 +1149,13 @@ class PlayerViewModel(
                         )
                     }
                     val carriedLanguage = initialSubtitleLanguage
-                    initialTrack = when {
-                        carriedLanguage == "off" -> null
-                        carriedLanguage != null -> carriedSubtitleTrack(carriedLanguage, tracks, subtitleKindOrder(prefs.await())) ?: remembered()
-                        else -> tracks.firstOrNull { it.id == initialSubtitleTrackId } ?: remembered()
+                    val carried = if (carriedLanguage != null) {
+                        carriedSubtitleTrack(carriedLanguage, tracks, subtitleKindOrder(prefs.await()))
+                    } else {
+                        tracks.firstOrNull { it.id == initialSubtitleTrackId }
                     }
+                    subtitlePickMade = carried != null || carriedLanguage == "off"
+                    initialTrack = if (subtitlePickMade) carried else remembered()
                 }
                 _selectedSubtitleTrack.value = initialTrack
                 // Logged like the session start below: which track a title
@@ -1933,6 +1939,7 @@ class PlayerViewModel(
     fun selectSubtitleTrack(track: SubtitleTrack?) {
         val previous = _selectedSubtitleTrack.value
         _selectedSubtitleTrack.value = track
+        subtitlePickMade = true
         rememberSubtitlePick(track)
         if (previous?.delivery == "burn" || track?.delivery == "burn") {
             // burnPickOrNull, not track?.id: switching AWAY from a burn
@@ -2037,8 +2044,11 @@ class PlayerViewModel(
     /// write is whole-state for its key, so the LAST one to land is the one
     /// that sticks.
     /// What the next episode should open with: the current pick's
-    /// language, never its id (see [initialSubtitleLanguage]).
-    fun carriedSubtitleLanguage(): String = rememberedSubsValue(_selectedSubtitleTrack.value)
+    /// language, never its id (see [initialSubtitleLanguage]). Null when it's
+    /// off only because this file had nothing the preferences asked for: the
+    /// next one may, so it gets to look for itself.
+    fun carriedSubtitleLanguage(): String? =
+        _selectedSubtitleTrack.value.let { track -> rememberedSubsValue(track).takeIf { track != null || subtitlePickMade } }
 
     private fun rememberSubtitlePick(track: SubtitleTrack?) {
         val series = seriesId ?: return
