@@ -291,6 +291,22 @@ class CatalogRepositoryTest {
     }
 
     @Test
+    fun `a title two libraries share is found once, in the first of them`() = runTest {
+        fun row(id: String) =
+            """{"id":"$id","kind":"movie","media_type":"movies","title":"$id","representative_id":"$id:1","copy_ids":["$id:1"],"metadata":{"description":{},"provenance":{}},"played":false}"""
+        fun hits(library: String, vararg ids: String) =
+            """{"library":{"id":"$library","name":"$library","media_type":"movies"},"items":{"items":[${ids.joinToString { row(it) }}],"total":${ids.size},"limit":2,"offset":0}}"""
+        server.enqueue(
+            MockResponse().setBody("""{"libraries":[${hits("lib1", "shared")},${hits("lib2", "shared", "own")}]}"""),
+        )
+
+        val result = repository.search("wolf", limit = 2)
+
+        // The repeat does not use up a place under the limit either.
+        assertEquals(listOf("shared" to "lib1", "own" to "lib2"), result.items.map { it.id to it.libraryId })
+    }
+
+    @Test
     fun `search fails as a whole when the hub cannot answer it`() = runTest {
         // All or nothing: results quietly missing a library would read as
         // fewer matches.
