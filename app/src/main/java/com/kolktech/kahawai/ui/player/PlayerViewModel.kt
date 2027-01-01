@@ -73,6 +73,7 @@ import com.kolktech.kahawai.playback.rememberedSubsTrackValue
 import com.kolktech.kahawai.playback.rememberedSubsValue
 import com.kolktech.kahawai.playback.carriedSubtitleTrack
 import com.kolktech.kahawai.playback.resolveSubtitleTrack
+import com.kolktech.kahawai.playback.subtitleKindOrder
 import com.kolktech.kahawai.playback.sourcePreferenceScope
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
@@ -1146,7 +1147,7 @@ class PlayerViewModel(
                     val carriedLanguage = initialSubtitleLanguage
                     initialTrack = when {
                         carriedLanguage == "off" -> null
-                        carriedLanguage != null -> carriedSubtitleTrack(carriedLanguage, tracks) ?: remembered()
+                        carriedLanguage != null -> carriedSubtitleTrack(carriedLanguage, tracks, subtitleKindOrder(prefs.await())) ?: remembered()
                         else -> tracks.firstOrNull { it.id == initialSubtitleTrackId } ?: remembered()
                     }
                 }

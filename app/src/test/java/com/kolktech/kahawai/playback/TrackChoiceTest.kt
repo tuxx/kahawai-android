@@ -15,6 +15,9 @@ class TrackChoiceTest {
         language: String? = "en",
         delivery: String = "text",
         format: String = "srt",
+        forced: Boolean = false,
+        sdh: Boolean = false,
+        commentary: Boolean = false,
     ) = SubtitleTrack(
         id = id,
         itemId = "ep1",
@@ -22,6 +25,9 @@ class TrackChoiceTest {
         format = format,
         language = language,
         delivery = delivery,
+        forced = forced,
+        hearingImpaired = sdh,
+        commentary = commentary,
     )
 
     /// Exact track choices are scoped to the physical SOURCE, not the item
@@ -31,6 +37,8 @@ class TrackChoiceTest {
 
     private fun resolve(prefs: List<Pref>, tracks: List<SubtitleTrack>, mediaType: String = "movie") =
         resolveSubtitleTrack(prefs, seriesId = "show1", sourceScope = sourceScope, mediaType = mediaType, tracks = tracks)
+
+    private val regularFirst = subtitleKindOrder(emptyList())
 
     // sourcePreferenceScope
 
@@ -137,6 +145,9 @@ class TrackChoiceTest {
 
     // pickSubtitleTrack
 
+    private fun pickSubtitleTrack(wishlist: List<String>, tracks: List<SubtitleTrack>) =
+        pickSubtitleTrack(wishlist, tracks, regularFirst)
+
     @Test
     fun `within a language the best reading wins over listing order`() {
         val tracks = listOf(
@@ -174,6 +185,62 @@ class TrackChoiceTest {
         val tracks = listOf(track(1, "eng"), track(2, "nl-BE", delivery = "ass", format = "ass"))
         assertEquals(1L, pickSubtitleTrack(listOf("en-GB"), tracks)?.id)
         assertEquals(2L, pickSubtitleTrack(listOf("any"), tracks)?.id)
+    }
+
+    // subtitle types
+
+    @Test
+    fun `without a preferred type, full dialogue beats SDH beats forced`() {
+        val tracks = listOf(track(1, forced = true), track(2, sdh = true), track(3))
+        val prefs = listOf(Pref("", "subs.movie", "en"))
+        assertEquals(3L, resolve(prefs, tracks)?.id)
+        assertEquals(2L, resolve(prefs, tracks.take(2))?.id)
+        assertEquals(1L, resolve(prefs, tracks.take(1))?.id)
+    }
+
+    @Test
+    fun `the preferred type beats the reading, and falls through`() {
+        val tracks = listOf(
+            track(1, delivery = "ass", format = "ass"),
+            track(2, delivery = "text", sdh = true),
+            track(3, delivery = "ass", format = "ass", sdh = true),
+            track(4, delivery = "ass", format = "ass", forced = true),
+        )
+        val prefs = listOf(Pref("", "subs.movie", "en"), Pref("", "subs.kind", "sdh"))
+        assertEquals(3L, resolve(prefs, tracks)?.id)
+        assertEquals(2L, resolve(prefs, tracks.filter { it.id != 3L })?.id)
+        assertEquals(1L, resolve(prefs, tracks.filter { !it.hearingImpaired })?.id)
+        // Forced is the last reading a language wish accepts.
+        assertEquals(4L, resolve(prefs, tracks.takeLast(1))?.id)
+    }
+
+    @Test
+    fun `language comes before type, and an exact pick before both`() {
+        val tracks = listOf(track(1, "en", forced = true), track(2, "nl", sdh = true), track(3, "nl"))
+        val account = listOf(Pref("", "subs.movie", "en,nl"), Pref("", "subs.kind", "sdh"))
+        assertEquals(1L, resolve(account, tracks)?.id)
+        assertEquals(3L, resolve(account + Pref("source:copy1:3", "subs.track", "3"), tracks)?.id)
+    }
+
+    @Test
+    fun `a track both forced and SDH counts as forced`() {
+        assertEquals(SubtitleKind.FORCED, subtitleKind(track(1, forced = true, sdh = true)))
+    }
+
+    @Test
+    fun `the preferred type is regular or SDH, and forced is never first`() {
+        fun order(vararg prefs: Pref) = subtitleKindOrder(prefs.toList()).map { it.value }
+        assertEquals(listOf("regular", "sdh", "forced"), order())
+        assertEquals(listOf("sdh", "regular", "forced"), order(Pref("", "subs.kind", "sdh")))
+        assertEquals(listOf("regular", "sdh", "forced"), order(Pref("", "subs.kind", "forced")))
+    }
+
+    @Test
+    fun `a language wish never means commentary, an exact pick can`() {
+        val tracks = listOf(track(1, commentary = true))
+        assertNull(pickSubtitleTrack(listOf("en"), tracks))
+        assertNull(pickSubtitleTrack(listOf("any"), tracks))
+        assertEquals(1L, resolve(listOf(Pref("source:copy1:3", "subs.track", "1")), tracks)?.id)
     }
 
     // resolveAudioTrack
@@ -245,6 +312,8 @@ class TrackChoiceTest {
     fun `the media type is only worth looking up for an account list`() {
         assertEquals(false, needsMediaType(emptyList()))
         assertEquals(false, needsMediaType(listOf(Pref("show1", "subs", "en"), Pref("source:copy1:3", "subs.track", "1"))))
+        // The preferred type applies to every kind of media alike.
+        assertEquals(false, needsMediaType(listOf(Pref("", "subs.kind", "sdh"))))
         assertEquals(true, needsMediaType(listOf(Pref("", "subs.movie", "en"))))
         assertEquals(true, needsMediaType(listOf(Pref("", "audio.movie", "ja"))))
     }
@@ -259,6 +328,11 @@ class TrackChoiceTest {
         assertEquals("1", rememberedSubsTrackValue(track(1)))
         assertEquals("", rememberedSubsTrackValue(null))
     }
+
+    // carriedSubtitleTrack
+
+    private fun carriedSubtitleTrack(carried: String, tracks: List<SubtitleTrack>) =
+        carriedSubtitleTrack(carried, tracks, regularFirst)
 
     @Test
     fun `a carried language finds that language whatever its id`() {
@@ -281,6 +355,18 @@ class TrackChoiceTest {
     fun `a carried language follows a client-rendered bitmap pick`() {
         val next = listOf(track(1, "de"), track(2, "en", delivery = "overlay", format = "pgs"))
         assertEquals(2L, carriedSubtitleTrack("en", next)?.id)
+    }
+
+    @Test
+    fun `a carried language follows the type order, for text and bitmaps`() {
+        val order = listOf(SubtitleKind.SDH, SubtitleKind.REGULAR, SubtitleKind.FORCED)
+        val text = listOf(track(1, forced = true), track(2), track(3, sdh = true))
+        assertEquals(3L, carriedSubtitleTrack("en", text, order)?.id)
+        assertEquals(2L, carriedSubtitleTrack("en", text)?.id)
+        val bitmaps = text.map { it.copy(delivery = "overlay", format = "pgs") }
+        assertEquals(3L, carriedSubtitleTrack("en", bitmaps, order)?.id)
+        assertEquals(2L, carriedSubtitleTrack("en", bitmaps)?.id)
+        assertNull(carriedSubtitleTrack("en", listOf(bitmaps[1].copy(commentary = true))))
     }
 
     @Test

@@ -37,6 +37,9 @@ internal const val PREF_AUDIO_TRACK = "audio.track"
 /// Scoped to one physical SOURCE: the exact track id, `` for none.
 internal const val PREF_SUBS_TRACK = "subs.track"
 
+/// The account's preferred subtitle type: `regular` or `sdh`.
+internal const val PREF_SUBS_KIND = "subs.kind"
+
 /// Where an EXACT track choice is remembered — a stream index or a track id
 /// only means anything against the file it was picked from, so these rows
 /// are keyed by the source rather than by the logical title. Mirrors
@@ -62,7 +65,10 @@ internal fun sourcePreferenceScope(sources: List<ItemSource>, sourceId: Int?): S
 /// It's the only layer that needs to know which library an item is in, and
 /// learning that costs a lookup — so when no such list is set, don't.
 internal fun needsMediaType(prefs: List<Pref>): Boolean =
-    prefs.any { it.scope == "" && (it.key.startsWith("$PREF_SUBS.") || it.key.startsWith("$PREF_AUDIO.")) }
+    prefs.any {
+        it.scope == "" && it.key != PREF_SUBS_KIND &&
+            (it.key.startsWith("$PREF_SUBS.") || it.key.startsWith("$PREF_AUDIO."))
+    }
 
 /// Three-letter codes by their two-letter one: what Java knows, and the older
 /// bibliographic spellings containers use, which it does not.
@@ -139,6 +145,29 @@ internal val IMAGE_FORMATS = setOf("pgs", "vobsub", "dvdsub")
 /// in English" asks for. Burns stay explicit picks.
 private val CLIENT_RENDERED = setOf("text", "ass", "overlay")
 
+/// What a track covers, by the hub's own flags; its name is not one.
+internal enum class SubtitleKind(val value: String) {
+    REGULAR("regular"),
+    SDH("sdh"),
+    FORCED("forced"),
+}
+
+/// A forced SDH track is still only some of the dialogue, so forced wins.
+internal fun subtitleKind(track: SubtitleTrack): SubtitleKind = when {
+    track.forced -> SubtitleKind.FORCED
+    track.hearingImpaired -> SubtitleKind.SDH
+    else -> SubtitleKind.REGULAR
+}
+
+/// The order a language wish tries the types in: the preferred one, the other,
+/// and forced as the last reading it accepts.
+internal fun subtitleKindOrder(prefs: List<Pref>): List<SubtitleKind> =
+    if (prefValue(prefs, "", PREF_SUBS_KIND) == SubtitleKind.SDH.value) {
+        listOf(SubtitleKind.SDH, SubtitleKind.REGULAR, SubtitleKind.FORCED)
+    } else {
+        listOf(SubtitleKind.REGULAR, SubtitleKind.SDH, SubtitleKind.FORCED)
+    }
+
 private fun prefValue(prefs: List<Pref>, scope: String, key: String): String? =
     prefs.firstOrNull { it.scope == scope && it.key == key }?.value
 
@@ -158,7 +187,7 @@ internal fun resolveSubtitleTrack(
     // (the hub numbers embedded streams that way), so parse signed.
     val exactId = sourceScope?.let { prefValue(prefs, it, PREF_SUBS_TRACK) }?.toLongOrNull()
     tracks.firstOrNull { it.id == exactId && it.delivery != "none" }?.let { return it }
-    return pickSubtitleTrack(subtitleWishlist(prefs, seriesId, mediaType), tracks)
+    return pickSubtitleTrack(subtitleWishlist(prefs, seriesId, mediaType), tracks, subtitleKindOrder(prefs))
 }
 
 /// The languages to try, in order. The series' memory answers alone when it
@@ -177,27 +206,39 @@ internal fun subtitleWishlist(prefs: List<Pref>, seriesId: String, mediaType: St
     }
 }
 
+/// Tracks that may be shown without being asked for by name: never a burn
+/// (see [CLIENT_RENDERED]), never a commentary.
+private fun showsUnasked(track: SubtitleTrack): Boolean = !track.commentary && track.delivery in CLIENT_RENDERED
+
+/// How faithful a delivery is, best first: this client's own ASS renderer,
+/// then a server-rasterised overlay, then flattened text.
+private fun fidelity(track: SubtitleTrack): Int = when (track.delivery) {
+    "ass" -> 0
+    "overlay" -> 1
+    else -> 2
+}
+
 /// The first track a wishlist would choose, or null. Within one language the
-/// BEST reading wins rather than whichever row the listing happened to put
-/// first: this client's own ASS renderer, then a server-rasterised overlay,
-/// then flattened text — otherwise a client with ASS masked off takes the
-/// flattened VTT and never notices the rasterised track behind it.
-internal fun pickSubtitleTrack(wishlist: List<String>, tracks: List<SubtitleTrack>): SubtitleTrack? {
-    val eligible = tracks.filter { it.delivery in CLIENT_RENDERED && it.format.lowercase() !in IMAGE_FORMATS }
-    val rank = { track: SubtitleTrack ->
-        when (track.delivery) {
-            "ass" -> 0
-            "overlay" -> 1
-            else -> 2
-        }
-    }
+/// viewer's type order ([kindOrder]) decides first; a type the file lacks
+/// falls through to the next. Within one type the BEST reading wins rather
+/// than whichever row the listing happened to put first (see [fidelity]) —
+/// otherwise a client with ASS masked off takes the flattened VTT and never
+/// notices the rasterised track behind it. A commentary track is never what
+/// a language wish means.
+internal fun pickSubtitleTrack(
+    wishlist: List<String>,
+    tracks: List<SubtitleTrack>,
+    kindOrder: List<SubtitleKind>,
+): SubtitleTrack? {
+    val eligible = tracks.filter { showsUnasked(it) && it.format.lowercase() !in IMAGE_FORMATS }
+    val rank = compareBy<SubtitleTrack>({ kindOrder.indexOf(subtitleKind(it)) }, ::fidelity)
     for (want in wishlist) {
         val candidates = if (want == "any") {
             eligible
         } else {
             eligible.filter { langEq(it.language, want) }
         }
-        candidates.minByOrNull(rank)?.let { return it }
+        candidates.minWithOrNull(rank)?.let { return it }
     }
     return null
 }
@@ -215,12 +256,17 @@ internal fun rememberedSubsValue(track: SubtitleTrack?): String =
 /// Unlike a wishlist, this follows a pick the viewer just made, so a
 /// bitmap track rendered client-side counts too: someone watching English
 /// PGS wants English PGS in the next episode, not nothing.
-internal fun carriedSubtitleTrack(carried: String, tracks: List<SubtitleTrack>): SubtitleTrack? {
+internal fun carriedSubtitleTrack(
+    carried: String,
+    tracks: List<SubtitleTrack>,
+    kindOrder: List<SubtitleKind>,
+): SubtitleTrack? {
     if (carried == "off") return null
-    pickSubtitleTrack(listOf(carried), tracks)?.let { return it }
-    return tracks.firstOrNull {
-        it.delivery == "overlay" && (carried == "any" || langEq(it.language, carried))
-    }
+    pickSubtitleTrack(listOf(carried), tracks, kindOrder)?.let { return it }
+    return tracks.filter {
+        !it.commentary && it.delivery == "overlay" &&
+            (carried == "any" || langEq(it.language, carried))
+    }.minByOrNull { kindOrder.indexOf(subtitleKind(it)) }
 }
 
 /// What a pick writes to this item's memory. Empty deletes the row, which is
