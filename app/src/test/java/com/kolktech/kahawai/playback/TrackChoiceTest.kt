@@ -243,6 +243,14 @@ class TrackChoiceTest {
         assertEquals(1L, resolve(listOf(Pref("source:copy1:3", "subs.track", "1")), tracks)?.id)
     }
 
+    @Test
+    fun `a series that remembers an old track number uses the account's list`() {
+        val tracks = listOf(track(1, "nl"), track(2, "en"))
+        for (old in listOf("#3", "7", "-2")) {
+            assertEquals(2L, resolve(listOf(Pref("show1", "subs", old), Pref("", "subs.movie", "en")), tracks)?.id)
+        }
+    }
+
     // resolveAudioTrack
 
     private fun stream(language: String?) = ClientAudioStream(codec = "aac", channels = 2, language = language)

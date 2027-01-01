@@ -194,7 +194,9 @@ internal fun resolveSubtitleTrack(
 /// has one — a standing choice for a title beats the account's list, which
 /// is what makes "this show in Japanese" stick without touching Settings.
 internal fun subtitleWishlist(prefs: List<Pref>, seriesId: String, mediaType: String): List<String> {
+    // A bare number is an old track pick, which names nothing in another file.
     val remembered = prefValue(prefs, seriesId, PREF_SUBS)
+        ?.takeUnless { it.startsWith("#") || it.toLongOrNull() != null }
     return when {
         remembered == "off" -> emptyList()
         !remembered.isNullOrBlank() -> listOf(remembered.lowercase())
