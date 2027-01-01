@@ -158,7 +158,18 @@ class TrackChoiceTest {
     }
 
     @Test
-    fun `two letters are a match, and 'any' takes the best there is`() {
+    fun `a language is matched whole, however it is spelled`() {
+        for (same in listOf("en", "eng", "EN", "en-GB", "en_US")) assertEquals(true, langEq(same, "en"))
+        for ((three, two) in listOf("ger" to "de", "deu" to "de", "fre" to "fr", "dut" to "nl", "heb" to "he")) {
+            assertEquals(three, true, langEq(three, two))
+        }
+        assertEquals(false, langEq("fil", "fi"))
+        assertEquals(false, langEq("fi", "fil"))
+        assertEquals(false, langEq(null, "en"))
+    }
+
+    @Test
+    fun `a wish ignores the region, and 'any' takes the best there is`() {
         val tracks = listOf(track(1, "eng"), track(2, "nl-BE", delivery = "ass", format = "ass"))
         assertEquals(1L, pickSubtitleTrack(listOf("en-GB"), tracks)?.id)
         assertEquals(2L, pickSubtitleTrack(listOf("any"), tracks)?.id)

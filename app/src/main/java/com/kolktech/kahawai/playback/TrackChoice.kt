@@ -4,6 +4,7 @@ import com.kolktech.kahawai.data.network.dto.ClientAudioStream
 import com.kolktech.kahawai.data.network.dto.ItemSource
 import com.kolktech.kahawai.data.network.dto.Pref
 import com.kolktech.kahawai.data.network.dto.SubtitleTrack
+import java.util.Locale
 
 /// HUB-33: which audio and which subtitles a session opens with, and what a
 /// pick remembers.
@@ -63,13 +64,25 @@ internal fun sourcePreferenceScope(sources: List<ItemSource>, sourceId: Int?): S
 internal fun needsMediaType(prefs: List<Pref>): Boolean =
     prefs.any { it.scope == "" && (it.key.startsWith("$PREF_SUBS.") || it.key.startsWith("$PREF_AUDIO.")) }
 
-/// Two letters is a match: `en` and `eng` and `en-GB` are the same wish.
-internal fun langEq(have: String?, want: String): Boolean {
-    if (have.isNullOrEmpty()) return false
-    val a = have.lowercase()
-    val b = want.lowercase()
-    return a == b || a.take(2) == b.take(2)
+/// Three-letter codes by their two-letter one: what Java knows, and the older
+/// bibliographic spellings containers use, which it does not.
+private val TWO_LETTER_CODES: Map<String, String> by lazy {
+    // Java's own names for three languages that have since been renamed.
+    val renamed = setOf("iw", "ji", "in")
+    val terminological = Locale.getISOLanguages().filter { it.length == 2 && it !in renamed }
+        .mapNotNull { code -> runCatching { Locale.forLanguageTag(code).isO3Language }.getOrNull()?.let { it to code } }
+    val bibliographic = "alb sq arm hy baq eu bur my chi zh cze cs dut nl fre fr geo ka ger de gre el " +
+        "ice is mac mk mao mi may ms per fa rum ro slo sk tib bo wel cy"
+    terminological.toMap() + bibliographic.split(' ').chunked(2).associate { (three, two) -> three to two }
 }
+
+/// A tag's language, in its shortest spelling and without region or script.
+private fun primaryLanguage(tag: String): String =
+    tag.lowercase().substringBefore('-').substringBefore('_').let { TWO_LETTER_CODES[it] ?: it }
+
+/// `en`, `eng` and `en-GB` are the same wish. `fi` and `fil` are not.
+internal fun langEq(have: String?, want: String): Boolean =
+    !have.isNullOrEmpty() && primaryLanguage(have) == primaryLanguage(want)
 
 /// `#N` — the spelling for a track no language can name.
 private fun exactIndex(value: String?, count: Int): Int? =
@@ -182,7 +195,7 @@ internal fun pickSubtitleTrack(wishlist: List<String>, tracks: List<SubtitleTrac
         val candidates = if (want == "any") {
             eligible
         } else {
-            eligible.filter { (it.language ?: "").lowercase().take(2) == want.take(2) }
+            eligible.filter { langEq(it.language, want) }
         }
         candidates.minByOrNull(rank)?.let { return it }
     }
@@ -206,7 +219,7 @@ internal fun carriedSubtitleTrack(carried: String, tracks: List<SubtitleTrack>):
     if (carried == "off") return null
     pickSubtitleTrack(listOf(carried), tracks)?.let { return it }
     return tracks.firstOrNull {
-        it.delivery == "overlay" && (carried == "any" || (it.language ?: "").lowercase().take(2) == carried.take(2))
+        it.delivery == "overlay" && (carried == "any" || langEq(it.language, carried))
     }
 }
 
