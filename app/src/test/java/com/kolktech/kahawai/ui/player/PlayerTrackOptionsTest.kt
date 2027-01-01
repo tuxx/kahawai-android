@@ -20,6 +20,7 @@ class PlayerTrackOptionsTest {
         burnedIn = "Burned in",
         machine = "Auto",
         commentary = "Commentary",
+        probably = "Probably %1\$s",
     )
 
     private fun track(
@@ -76,6 +77,13 @@ class PlayerTrackOptionsTest {
         assertEquals(listOf("SDH"), badges(track(label = "English SDH").copy(hearingImpaired = true)))
         assertEquals(listOf("CC"), badges(track(label = "English (CC)").copy(hearingImpaired = true)))
         assertEquals(emptyList<String>(), badges(track(label = "Director's commentary").copy(commentary = true)))
+    }
+
+    @Test
+    fun `what the hub worked out itself is called probable`() {
+        fun badges(track: SubtitleTrack) = subtitleOption(track.copy(guessed = true), false, strings).badges
+        assertEquals(listOf("Probably Forced"), badges(track().copy(forced = true)))
+        assertEquals(listOf("Probably SDH"), badges(track(label = "English").copy(hearingImpaired = true)))
     }
 
     // subtitleRows

@@ -96,6 +96,7 @@ internal fun PlaybackOptions(
         burnedIn = stringResource(R.string.subtitle_burned_in),
         machine = stringResource(R.string.subtitle_badge_machine),
         commentary = stringResource(R.string.subtitle_badge_commentary),
+        probably = stringResource(R.string.subtitle_badge_probably),
     )
     val subtitleRows = subtitleRows(
         tracks = subtitleTracks,

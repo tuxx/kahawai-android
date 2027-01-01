@@ -22,6 +22,9 @@ data class SubtitleTrack(
     val forced: Boolean = false,
     val hearingImpaired: Boolean = false,
     val commentary: Boolean = false,
+    /// `forced` or `hearingImpaired` is what the hub worked out from the
+    /// track's own content, because the file doesn't say.
+    val guessed: Boolean = false,
     val machine: Boolean = false,
     val derivedFrom: Long? = null,
     val delivery: String,

@@ -32,6 +32,8 @@ internal data class SubtitleOptionStrings(
     val burnedIn: String,
     val machine: String,
     val commentary: String,
+    /// "Probably %s", for what the hub worked out itself.
+    val probably: String,
 )
 
 /// Accessibility markers worth a chip of their own. A provider puts them
@@ -105,7 +107,7 @@ internal fun subtitleOption(track: SubtitleTrack, selected: Boolean, strings: Su
             // CC already says it's for the hard of hearing.
             (badge == "SDH" && track.hearingImpaired && "CC" !in named) ||
             (badge == "Forced" && track.forced)
-    } + listOfNotNull(
+    }.map { if (track.guessed && it !in named) strings.probably.format(it) else it } + listOfNotNull(
         strings.commentary.takeIf { track.commentary && track.label?.contains("commentary", ignoreCase = true) != true },
         strings.machine.takeIf { track.machine },
     )

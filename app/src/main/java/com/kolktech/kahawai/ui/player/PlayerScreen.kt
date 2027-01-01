@@ -945,6 +945,7 @@ private fun PlayerContent(
                 burnedIn = localResources.getString(R.string.subtitle_burned_in),
                 machine = localResources.getString(R.string.subtitle_badge_machine),
                 commentary = localResources.getString(R.string.subtitle_badge_commentary),
+                probably = localResources.getString(R.string.subtitle_badge_probably),
             ),
         )
     }
