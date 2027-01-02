@@ -149,7 +149,7 @@ fun KahawaiNavGraph(app: KahawaiApp, modifier: Modifier = Modifier) {
     val onLogout: () -> Unit = {
         coroutineScope.launch {
             app.tokenStore.refreshToken?.let { refreshToken ->
-                runCatching { authRepository.logout(refreshToken) }
+                val _ = runCatching { authRepository.logout(refreshToken) }
             }
             app.tokenStore.clear()
         }

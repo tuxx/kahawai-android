@@ -379,7 +379,7 @@ class DetailViewModel(
         val previous = prefsJob
         prefsJob = viewModelScope.launch {
             previous?.join()
-            runCatching { rows.forEach { prefsRepo.put(it.scope, it.key, it.value) } }
+            val _ = runCatching { rows.forEach { prefsRepo.put(it.scope, it.key, it.value) } }
         }
     }
 
@@ -398,7 +398,7 @@ class DetailViewModel(
         val previous = prefsJob
         prefsJob = viewModelScope.launch {
             previous?.join()
-            runCatching {
+            val _ = runCatching {
                 prefsRepo.put(series, PREF_AUDIO, rememberedAudioValue(streams.getOrNull(index), index))
                 if (current.detail.kind == "movie") {
                     sourceScope?.let { prefsRepo.put(it, PREF_AUDIO_TRACK, "#$index") }
