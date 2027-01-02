@@ -81,6 +81,10 @@ class CatalogRepository(apiProvider: () -> ApiService = { ApiClient.apiService()
     /// the sum of what the libraries reported, a count of matches and not of
     /// the rows returned once [limit] truncates them.
     ///
+    /// Libraries can share a collection, and each of them then reports its
+    /// titles. Such a title is one result, opened through the first library
+    /// that has it. `total` still counts it once per library.
+    ///
     /// All or nothing: a library the hub can't answer fails the search,
     /// rather than results quietly missing a library reading as fewer
     /// matches.
@@ -89,6 +93,7 @@ class CatalogRepository(apiProvider: () -> ApiService = { ApiClient.apiService()
             hits.items?.let { page -> hits.library.id to page }
         }
         val merged = pages.flatMap { (library, page) -> page.items.map { it.toItem(library) } }
+            .distinctBy { it.id }
         return ItemsResponse(
             items = limit?.let { merged.take(it) } ?: merged,
             total = pages.sumOf { (_, page) -> page.total },
