@@ -281,7 +281,7 @@ internal fun rememberInitialFocus(): FocusRequester {
     val requester = remember { FocusRequester() }
     LaunchedEffect(requester) {
         withFrameNanos {}
-        runCatching { requester.requestFocus() }
+        val _ = runCatching { requester.requestFocus() }
     }
     return requester
 }

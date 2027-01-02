@@ -343,7 +343,7 @@ fun DetailScreen(
                             scope.launch {
                                 listState.scrollToItem(0)
                                 withFrameNanos {}
-                                runCatching { target.requestFocus() }
+                                val _ = runCatching { target.requestFocus() }
                             }
                         }
                         true

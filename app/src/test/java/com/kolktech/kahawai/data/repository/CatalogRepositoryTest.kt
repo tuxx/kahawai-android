@@ -636,7 +636,7 @@ class CatalogRepositoryTest {
         assertEquals("https://img/logo.png", metadata.logo)
         assertEquals("https://img/backdrop.jpg", metadata.backdrop)
         assertEquals(Credit("A Person", "Lead", "tmdb:123", "https://img/a.jpg"), metadata.cast!![0])
-        assertEquals(Credit("No Photo"), metadata.cast!![1])
+        assertEquals(Credit("No Photo"), metadata.cast[1])
     }
 
     @Test
