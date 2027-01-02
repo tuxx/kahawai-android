@@ -309,7 +309,7 @@ private fun SettingsPage(
                 ValueRow(
                     stringResource(R.string.subtitles),
                     subtitle,
-                    enabled = model.subtitles.size > 1,
+                    enabled = model.subtitles.any { it.isTrack },
                     onClick = { onOpen(PanelPage.Tracks(TracksTab.Subtitles)) },
                 )
                 if (audio != null || model.audio.isNotEmpty()) {
@@ -366,7 +366,7 @@ private fun TracksPage(
                 horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 // Off isn't a track, so it doesn't count.
-                TabButton(stringResource(R.string.subtitles), model.subtitles.size - 1, tab == TracksTab.Subtitles) {
+                TabButton(stringResource(R.string.subtitles), model.subtitles.count { it.isTrack }, tab == TracksTab.Subtitles) {
                     onTabChange(TracksTab.Subtitles)
                 }
                 TabButton(stringResource(R.string.player_panel_audio), model.audio.size, tab == TracksTab.Audio) {

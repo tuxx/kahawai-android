@@ -102,6 +102,7 @@ import com.kolktech.kahawai.data.repository.CatalogRepository
 import com.kolktech.kahawai.data.repository.PlaybackRepository
 import com.kolktech.kahawai.data.settings.AppSettingsStore
 import com.kolktech.kahawai.ui.MainActivity
+import com.kolktech.kahawai.playback.SubtitlePick
 import com.kolktech.kahawai.ui.player.subtitle.AssSubtitleOverlay
 import com.kolktech.kahawai.ui.player.subtitle.ImageSubtitleOverlay
 import com.kolktech.kahawai.util.formatEndsAt
@@ -227,13 +228,14 @@ fun PlayerScreen(
     onHome: () -> Unit,
     /// [subtitleLanguage] is the current pick as
     /// PlayerViewModel.carriedSubtitleLanguage spells it — a language,
-    /// never a track id, which only means something within one file.
-    onNextEpisode: (itemId: String, subtitleLanguage: String) -> Unit = { _, _ -> },
+    /// never a track id, which only means something within one file. Null
+    /// leaves the next episode to the preferences.
+    onNextEpisode: (itemId: String, subtitleLanguage: String?) -> Unit = { _, _ -> },
     /// Any other episode of the show, from the side panel's episode list,
     /// opened at [startMs] (its resume point, or 0).
-    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String) -> Unit = { _, _, _ -> },
+    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String?) -> Unit = { _, _, _ -> },
     initialAudioTrack: Int = -1,
-    initialSubtitleTrackId: Long? = null,
+    initialSubtitle: SubtitlePick? = null,
     initialSubtitleLanguage: String? = null,
     libraryId: String,
     prefetch: PlaybackPrefetch? = null,
@@ -251,7 +253,7 @@ fun PlayerScreen(
                     itemId,
                     startMs,
                     initialAudioTrack,
-                    initialSubtitleTrackId,
+                    initialSubtitle,
                     initialSubtitleLanguage,
                     libraryId,
                     prefetch,
@@ -449,8 +451,8 @@ private fun PlayerContent(
     appSettingsStore: AppSettingsStore,
     onClose: () -> Unit,
     onHome: () -> Unit,
-    onNextEpisode: (itemId: String, subtitleLanguage: String) -> Unit,
-    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String) -> Unit,
+    onNextEpisode: (itemId: String, subtitleLanguage: String?) -> Unit,
+    onPlayEpisode: (itemId: String, startMs: Long, subtitleLanguage: String?) -> Unit,
 ) {
     val context = LocalContext.current
     // Strings for the side panel and skip button: configuration-aware,
@@ -499,6 +501,8 @@ private fun PlayerContent(
     val scope = rememberCoroutineScope()
     val title by viewModel.title.collectAsState()
     val selectedSubtitle by viewModel.selectedSubtitleTrack.collectAsState()
+    val subtitlePick by viewModel.subtitlePick.collectAsState()
+    val forcedSubtitle by viewModel.forcedSubtitleTrack.collectAsState()
     val subtitleTracks by viewModel.subtitleTracks.collectAsState()
     val subtitleSession by viewModel.subtitleSession.collectAsState()
     val transientError by viewModel.transientError.collectAsState()
@@ -909,6 +913,9 @@ private fun PlayerContent(
         }
         val (group, trackIndex) = directAudioTracks().getOrNull(index) ?: return
         if (group.isTrackSelected(trackIndex)) return
+        // First, so that the view model re-applies this pick, not the last one,
+        // when the change of tracks comes back to it.
+        viewModel.directAudioPicked(currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.indexOf(group))
         viewModel.player.trackSelectionParameters = viewModel.player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(C.TRACK_TYPE_AUDIO)
             .addOverride(TrackSelectionOverride(group.mediaTrackGroup, trackIndex))
@@ -918,13 +925,34 @@ private fun PlayerContent(
         viewModel.rememberAudioLanguage(group.getTrackFormat(trackIndex).language)
     }
 
-    // Index 0 is the panel's "Off" row; the rest follow the hub's own
-    // track+delivery list (viewModel.subtitleTracks), not
-    // player.currentTracks.groups — Ass/Overlay delivery never becomes an
-    // ExoPlayer text track at all, only Text delivery does.
+    // The rows follow the hub's own track+delivery list
+    // (viewModel.subtitleTracks), not player.currentTracks.groups —
+    // Ass/Overlay delivery never becomes an ExoPlayer text track at all, only
+    // Text delivery does.
+    val subtitleRows = remember(subtitleTracks, forcedSubtitle, subtitlePick, localResources) {
+        subtitleRows(
+            tracks = subtitleTracks,
+            forced = forcedSubtitle,
+            pick = subtitlePick,
+            strings = SubtitleOptionStrings(
+                off = localResources.getString(R.string.subtitle_off),
+                forcedOnly = localResources.getString(R.string.subtitle_forced_only),
+                none = localResources.getString(R.string.subtitle_none),
+                embedded = localResources.getString(R.string.subtitle_origin_embedded),
+                external = localResources.getString(R.string.subtitle_origin_external),
+                downloaded = localResources.getString(R.string.subtitle_origin_downloaded),
+                ocr = localResources.getString(R.string.subtitle_origin_ocr),
+                burnedIn = localResources.getString(R.string.subtitle_burned_in),
+                machine = localResources.getString(R.string.subtitle_badge_machine),
+                commentary = localResources.getString(R.string.subtitle_badge_commentary),
+                probably = localResources.getString(R.string.subtitle_badge_probably),
+            ),
+        )
+    }
+
     fun selectSubtitle(index: Int) {
-        val track = if (index == 0) null else subtitleTracks.getOrNull(index - 1) ?: return
-        if (track?.id != selectedSubtitle?.id) viewModel.selectSubtitleTrack(track)
+        val row = subtitleRows.getOrNull(index) ?: return
+        if (!row.option.selected) viewModel.selectSubtitle(row.pick)
     }
 
     fun selectPictureSize(index: Int) {
@@ -1462,19 +1490,11 @@ private fun PlayerContent(
 
         if (!isInPip) {
             val panelModel = remember(
-                currentTracks, subtitleTracks, selectedSubtitle, resizeModeIndex, playbackSpeed,
+                currentTracks, subtitleRows, resizeModeIndex, playbackSpeed,
                 autoSkipEnabled, autoPlayNext, statsForNerds, segments, adjacentEpisodes, episodes, localResources,
             ) {
                 val mono = localResources.getString(R.string.channels_mono)
                 val stereo = localResources.getString(R.string.channels_stereo)
-                val subtitleStrings = SubtitleOptionStrings(
-                    embedded = localResources.getString(R.string.subtitle_origin_embedded),
-                    external = localResources.getString(R.string.subtitle_origin_external),
-                    downloaded = localResources.getString(R.string.subtitle_origin_downloaded),
-                    ocr = localResources.getString(R.string.subtitle_origin_ocr),
-                    burnedIn = localResources.getString(R.string.subtitle_burned_in),
-                    machine = localResources.getString(R.string.subtitle_badge_machine),
-                )
                 val audio = if (viewModel.isDirect) {
                     val nameProvider = DefaultTrackNameProvider(localResources)
                     directAudioTracks().map { (group, index) ->
@@ -1520,9 +1540,7 @@ private fun PlayerContent(
                             current = episode.id == viewModel.itemId,
                         )
                     },
-                    subtitles = listOf(
-                        TrackOption(localResources.getString(R.string.subtitle_off), selected = selectedSubtitle == null),
-                    ) + subtitleTracks.map { subtitleOption(it, it.id == selectedSubtitle?.id, subtitleStrings) },
+                    subtitles = subtitleRows.map { it.option },
                     audio = audio,
                     pictureSizes = RESIZE_MODES.mapIndexed { index, (_, labelRes) ->
                         TrackOption(localResources.getString(labelRes), selected = index == resizeModeIndex)

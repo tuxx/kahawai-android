@@ -101,7 +101,9 @@ entry, D-pad friendly UI).
   either way. The CC control follows the hub subtitle list and selected track,
   including ASS/image overlays; direct-play embedded bitmap tracks still use
   Media3's native track selection. The chosen subtitle track is
-  remembered per title in the account's hub preferences.
+  remembered per title in the account's hub preferences. Without one, the
+  account's subtitle settings from the web client decide: a mode per media
+  type (on, off with forced lines, none), its languages, and regular or SDH.
 - **Settings**: device-local app settings (`ui/settings/`), reachable
   from the home menu: seek step sizes, auto-skip, player gestures, notch
   handling, matching a TV's refresh rate to the video, and changing the

@@ -31,6 +31,8 @@ import com.kolktech.kahawai.R
 import com.kolktech.kahawai.data.network.dto.ClientAudioStream
 import com.kolktech.kahawai.data.network.dto.SubtitleTrack
 import com.kolktech.kahawai.playback.SourceWork
+import com.kolktech.kahawai.playback.SubtitlePick
+import com.kolktech.kahawai.playback.forcedSubtitleTrack
 import com.kolktech.kahawai.playback.location
 import com.kolktech.kahawai.playback.resolutionLabel
 import com.kolktech.kahawai.ui.player.GroupDivider
@@ -43,7 +45,7 @@ import com.kolktech.kahawai.ui.player.TabButton
 import com.kolktech.kahawai.ui.player.TrackOption
 import com.kolktech.kahawai.ui.player.ValueRow
 import com.kolktech.kahawai.ui.player.audioOption
-import com.kolktech.kahawai.ui.player.subtitleOption
+import com.kolktech.kahawai.ui.player.subtitleRows
 
 private enum class TrackSheet { Subtitles, Audio, Version }
 
@@ -70,10 +72,10 @@ internal fun PlaybackOptions(
     audioTracks: List<ClientAudioStream>,
     selectedAudioTrackIndex: Int,
     subtitleTracks: List<SubtitleTrack>,
-    selectedSubtitleTrack: SubtitleTrack?,
+    subtitlePick: SubtitlePick,
     onSelectSource: (Int?) -> Unit,
     onSelectAudioTrack: (Int) -> Unit,
-    onSelectSubtitleTrack: (SubtitleTrack?) -> Unit,
+    onSelectSubtitle: (SubtitlePick) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val showAudio = audioTracks.size > 1
@@ -84,15 +86,25 @@ internal fun PlaybackOptions(
     val mono = stringResource(R.string.channels_mono)
     val stereo = stringResource(R.string.channels_stereo)
     val subtitleStrings = SubtitleOptionStrings(
+        off = stringResource(R.string.subtitle_off),
+        forcedOnly = stringResource(R.string.subtitle_forced_only),
+        none = stringResource(R.string.subtitle_none),
         embedded = stringResource(R.string.subtitle_origin_embedded),
         external = stringResource(R.string.subtitle_origin_external),
         downloaded = stringResource(R.string.subtitle_origin_downloaded),
         ocr = stringResource(R.string.subtitle_origin_ocr),
         burnedIn = stringResource(R.string.subtitle_burned_in),
         machine = stringResource(R.string.subtitle_badge_machine),
+        commentary = stringResource(R.string.subtitle_badge_commentary),
+        probably = stringResource(R.string.subtitle_badge_probably),
     )
-    val subtitles = listOf(TrackOption(stringResource(R.string.subtitle_off), selected = selectedSubtitleTrack == null)) +
-        subtitleTracks.map { subtitleOption(it, it.id == selectedSubtitleTrack?.id, subtitleStrings) }
+    val subtitleRows = subtitleRows(
+        tracks = subtitleTracks,
+        forced = forcedSubtitleTrack(subtitleTracks, audioTracks.getOrNull(selectedAudioTrackIndex)?.language),
+        pick = subtitlePick,
+        strings = subtitleStrings,
+    )
+    val subtitles = subtitleRows.map { it.option }
     val audio = audioTracks.mapIndexed { index, stream -> audioOption(stream, index == selectedAudioTrackIndex, mono, stereo) }
     val versions = versionOptions(works, selectedSourceId, automaticSourceId, sourcePinned)
 
@@ -129,7 +141,7 @@ internal fun PlaybackOptions(
                 onSheetChange = { sheet = it },
                 onDismiss = { sheet = null },
                 onSelectSubtitle = { index ->
-                    onSelectSubtitleTrack(if (index == 0) null else subtitleTracks[index - 1])
+                    onSelectSubtitle(subtitleRows[index].pick)
                     sheet = null
                 },
                 onSelectAudio = { index ->
@@ -187,8 +199,7 @@ private fun TrackSheetDialog(
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    // Off isn't a track, so it doesn't count.
-                    TabButton(stringResource(R.string.subtitles), subtitles.size - 1, sheet == TrackSheet.Subtitles) {
+                    TabButton(stringResource(R.string.subtitles), subtitles.count { it.isTrack }, sheet == TrackSheet.Subtitles) {
                         onSheetChange(TrackSheet.Subtitles)
                     }
                     TabButton(stringResource(R.string.player_panel_audio), audio.size, sheet == TrackSheet.Audio) {
